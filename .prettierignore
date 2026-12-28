@@ -1,0 +1,28 @@
+**/node_modules/**
+**/dist/**
+**/coverage/**
+**/*.min.js
+**/*.d.ts
+**/*.d.mts
+**/*.d.cts
+**/*.min.js
+**/*.json
+**/*.yaml
+**/*.yml
+**/*.md
+**/*.mdx
+**/*.html
+**/*.css
+**/*.svg
+**/*.proto
+**/*.toml
+vite.config.ts
+package-lock.json
+.eslintcache
+prototype/**
+# Generated console contract wire types: byte-pinned to the served OpenAPI
+# snapshot by homeContracts.test.ts ("keeps the generated wire types in step"),
+# so Prettier must not reformat them.
+src/api/contracts/wire/**
+# Go test fixtures and corpus inputs are not frontend code.
+testdata/**

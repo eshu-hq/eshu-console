@@ -1,0 +1,44 @@
+# Go build artifacts
+/eshu-console
+/console
+*.tsbuildinfo
+*.exe
+*.exe~
+*.dll
+*.dylib
+*.test
+*.out
+
+# Node
+node_modules/
+dist/
+coverage/
+
+# Playwright
+.playwright-browsers/
+test-results/
+playwright-report/
+playwright/.cache/
+
+# Vite
+*.local
+
+# Environments
+.env
+.env.local
+.env.*.local
+
+# IDEs and editors
+.vscode/
+.idea/
+*.swp
+*.swo
+*.DS_Store
+
+# Logs
+*.log
+npm-debug.log*
+
+# E2E artifacts (generated screenshots, reports, proof manifests)
+e2e-artifacts/
+site-review-artifacts/
