@@ -3,7 +3,7 @@
 # against the configured paths, then verifies the shrink-only console ESLint
 # ratchet against the git base ref when a prior baseline exists there (#3763, #12038).
 #
-# Used by the `lint` job in .github/workflows/frontend.yml and local gates.
+# Used by the `lint` job in .github/workflows/ci.yml and local gates.
 
 set -euo pipefail
 

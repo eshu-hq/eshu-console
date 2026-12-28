@@ -15,7 +15,7 @@ export default defineConfig({
   build: {
     outDir: "dist",
     // The authoritative size gate is scripts/console-bundle-budget.mjs
-    // (npm run console:bundle-budget), which enforces per-chunk budgets after
+    // (npm run bundle-budget), which enforces per-chunk budgets after
     // the build. Vite's generic 500 kB warning would otherwise fire on the
     // intentionally eager main chunk and the lazy diagram libraries on every
     // build; align the warning limit with the documented main-chunk budget so
@@ -70,7 +70,7 @@ export default defineConfig({
         url: "http://localhost:5174/"
       }
     },
-    include: ["src/**/*.test.{ts,tsx}", "e2e/**/*.test.ts", "vite.config.test.ts"],
+    include: ["src/**/*.test.{ts,tsx}", "e2e/**/*.test.ts", "vite.config.test.ts", "scripts/**/*.test.mjs"],
     globals: true,
     setupFiles: "src/test/setup.ts",
     // Above Testing Library's 5s async budget (src/test/setup.ts) so a

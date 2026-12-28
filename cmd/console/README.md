@@ -36,5 +36,5 @@ packaged as `ghcr.io/eshu-hq/eshu-console` via the root `Dockerfile`.
 ## Verification
 
 ```bash
-cd go && go test -race -count=1 ./cmd/console
+go test -race -count=1 ./cmd/console/...
 ```

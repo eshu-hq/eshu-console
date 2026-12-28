@@ -10,5 +10,4 @@ cmd/*
 !cmd/console
 !cmd/console/**
 !dist/
-dist/*
 !dist/**

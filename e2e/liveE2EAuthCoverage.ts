@@ -39,7 +39,7 @@ export function formatAuthRouteCoverage(coverage: AuthRouteCoverage): string {
       .map(
         (route) =>
           `  EXCLUDED ${route.path} (requires ${route.requiredAuthMode}; ` +
-          "proved by console:e2e:auth)\n",
+          "proved by eshu-e2e)\n",
       )
       .join("")
   );

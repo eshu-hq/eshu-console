@@ -10,10 +10,12 @@ monorepo.
   `testdata/openapi.generated.json.gz` is a copy — never hand-edit it.
   Refresh: render the OpenAPI 3.0 JSON from `eshu-api`, compress with
   `gzip -9 -n`, drop it in, then re-run `npm test`.
-- Cross-repo Auth/MCP E2E suites live in `eshu-e2e` (owns
+- Cross-repo Auth/MCP E2E suites live exclusively in `eshu-e2e` (owns
   `e2e/runAuthE2E.ts`, `e2e/runAuthMcpE2E.ts`, the `authMcpE2ECatalogSweep*`
-  modules, and the OIDC/declarative secret fixtures). This repo keeps the
-  auth helpers they were extracted from plus the mocked/a11y suites.
+  modules, and the OIDC/declarative secret fixtures). This repo keeps only
+  the wizard-credential helpers its live gate imports
+  (`e2e/authE2ESetupWizard.ts`, `e2e/authE2ESetupSeal.ts`,
+  `e2e/authE2ECredential.ts`, `e2e/totpCode.ts`) plus the mocked/a11y suites.
 - Retained-corpus (NornicDB) live runs stay in `eshu`. This repo's live gate
   (`npm run e2e:live`) is URL-only against an already-running stack.
 

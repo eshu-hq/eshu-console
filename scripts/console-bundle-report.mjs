@@ -1,6 +1,6 @@
 // console-bundle-report.mjs — build-time bundle composition report for the console.
 //
-// Run AFTER `npm run console:build`. It reads the emitted JS chunks under
+// Run AFTER `npm run build`. It reads the emitted JS chunks under
 // dist/assets, reuses the bundle-budget chunk classifier, and prints
 // a stable markdown table for CI logs and PR review.
 //
@@ -96,9 +96,7 @@ function main(argv) {
   try {
     files = readAssetFiles(assetsDir);
   } catch (error) {
-    console.error(
-      `console-bundle-report: cannot read ${assetsDir}. Run \`npm run console:build\` first.`,
-    );
+    console.error(`console-bundle-report: cannot read ${assetsDir}. Run \`npm run build\` first.`);
     console.error(String(error?.message ?? error));
     process.exit(2);
     return;
@@ -112,7 +110,7 @@ function main(argv) {
       `\nconsole-bundle-report: no '${report.missingAnchor}' entry chunk found in ${assetsDir}.`,
     );
     console.error("The console build is broken or the Rollup output layout changed. Re-run");
-    console.error("`npm run console:build`; if chunk naming changed, update classifyAsset() in");
+    console.error("`npm run build`; if chunk naming changed, update classifyAsset() in");
     console.error("scripts/console-bundle-budget.mjs.");
     process.exit(2);
   }

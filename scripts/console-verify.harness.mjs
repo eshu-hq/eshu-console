@@ -1,6 +1,6 @@
 // Real-browser harness for scripts/console-verify.mjs: Vite, Chromium, and the
 // mock API. Not collected by vitest (the root `npm test` job has no browsers);
-// run it with `npm run console:verify:test`.
+// run it with `npm run verify:test`.
 
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";

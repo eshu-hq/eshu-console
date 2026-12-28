@@ -115,7 +115,7 @@ function visitAst(node, onCall) {
 }
 
 function scanTree(rootDir) {
-  const dirs = [join(rootDir, "src"), join(rootDir, "apps", "console", "src")];
+  const dirs = [join(rootDir, "src")];
   const files = dirs.flatMap((dir) => walkSourceFiles(dir)).sort();
 
   const eslintDisableFiles = {};

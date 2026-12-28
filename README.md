@@ -210,13 +210,14 @@ Profile/Admin). The retained wizard-credential helper additionally needs
 
 First-run browser-auth E2E (setup wizard, credential claim, OIDC/SAML/GitHub
 provider flows, `require_sso` guardrails, MFA, negative-secret-leakage
-scanning) lives in the `eshu-e2e` repository (Wave 0D extraction owns
-`e2e/runAuthE2E.ts`, `e2e/runAuthMcpE2E.ts`, and the OIDC/declarative fixtures).
-This repo keeps the auth *helpers* they were extracted from
-(`e2e/authE2E*.ts`, `e2e/authMcpE2E*.ts`) and the `declarative-providers.json`
-fixture pinned by `e2e/authE2EDeclarative.test.ts`. The
-`scripts/console-auth-e2e-runtime.mjs` Vite-SSR bootstrap is retained for the
-lane; it resolves the runner from that checkout.
+scanning) lives exclusively in the `eshu-e2e` repository (Wave 0D extraction
+owns `e2e/runAuthE2E.ts`, `e2e/runAuthMcpE2E.ts`, and the OIDC/declarative
+fixtures). This repo keeps only the wizard-credential helpers its own live
+gate imports via `e2e/liveE2EBrowserSession.ts` (`e2e/authE2ESetupWizard.ts`,
+`e2e/authE2ESetupSeal.ts`, `e2e/authE2ECredential.ts`, plus the
+`e2e/totpCode.ts` helper the wizard uses) and their unit tests
+(`e2e/authE2ECredential.test.ts`, `e2e/authE2ESetupSeal.test.ts`,
+`e2e/totpCode.test.ts`).
 
 ## API Contract
 

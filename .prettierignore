@@ -5,7 +5,6 @@
 **/*.d.ts
 **/*.d.mts
 **/*.d.cts
-**/*.min.js
 **/*.json
 **/*.yaml
 **/*.yml

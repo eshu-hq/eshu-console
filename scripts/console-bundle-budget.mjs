@@ -165,9 +165,7 @@ function main(argv) {
   try {
     files = readAssetFiles(assetsDir);
   } catch (error) {
-    console.error(
-      `console-bundle-budget: cannot read ${assetsDir}. Run \`npm run console:build\` first.`,
-    );
+    console.error(`console-bundle-budget: cannot read ${assetsDir}. Run \`npm run build\` first.`);
     console.error(String(error?.message ?? error));
     process.exit(2);
     return;
@@ -199,7 +197,7 @@ function main(argv) {
       `Found ${checked.length} JavaScript chunk(s) but none classified as '${missingAnchor}'.`,
     );
     console.error("The console build is broken or the Rollup output layout changed. Re-run");
-    console.error("`npm run console:build`; if chunk naming changed, update classifyAsset() in");
+    console.error("`npm run build`; if chunk naming changed, update classifyAsset() in");
     console.error("scripts/console-bundle-budget.mjs.");
     process.exit(2);
     return;
