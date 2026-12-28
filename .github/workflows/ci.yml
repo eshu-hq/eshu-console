@@ -1,0 +1,220 @@
+name: CI
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+env:
+  PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright-browsers
+  ESHU_GO_IMAGE: ghcr.io/eshu-hq/ci-mirror-golang@sha256:e48d0fb2a2d1aa6959b08cc4424ac6ec0f166af3812b6beec13b56dfc401c674
+
+jobs:
+  go:
+    name: Go static server
+    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.12"
+      - name: Test console server with race detector
+        run: go test -race -v ./cmd/console/...
+      - name: Vet console server
+        run: go vet ./cmd/console/...
+      - name: Check gofmt
+        run: test -z "$(gofmt -l cmd/console)"
+
+  console:
+    name: Console (SPA)
+    timeout-minutes: 45
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install dependencies (clean, lockfile-pinned)
+        run: npm ci
+      - name: Typecheck (app + test + node projects, e2e project)
+        run: npm run typecheck
+      - name: Test console (vitest)
+        run: npm run test
+      - name: Check i18n catalog (no missing/unused keys)
+        run: npm run i18n:check
+      - name: Build console (Vite + bundle budget + composition report)
+        run: npm run build
+      - name: Install Playwright OS dependencies (retry apt DNS flakes)
+        run: |
+          for i in 1 2 3 4 5; do sudo apt-get update && sudo npx playwright install-deps chromium && break; sleep $((i*15)); [ $i -eq 5 ] && exit 1; done
+      - name: Restore Playwright browser cache
+        id: playwright-browsers
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ github.workspace }}/.playwright-browsers
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            playwright-chromium-${{ runner.os }}-
+      - name: Install Playwright browsers (cached; no second apt-get)
+        run: npx playwright install chromium
+      - name: Save Playwright browser cache
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.playwright-browsers.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ github.workspace }}/.playwright-browsers
+          key: ${{ steps.playwright-browsers.outputs.cache-primary-key }}
+      - name: Run per-page e2e (mocked)
+        run: npm run e2e:mock
+      - name: Verify the Console feature map and CLI
+        run: npm run verify:test
+
+  console-a11y:
+    name: Console a11y audit (axe-core)
+    timeout-minutes: 60
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install dependencies (clean, lockfile-pinned)
+        run: npm ci
+      - name: Install Playwright OS dependencies (retry apt DNS flakes)
+        run: |
+          for i in 1 2 3 4 5; do sudo apt-get update && sudo npx playwright install-deps chromium && break; sleep $((i*15)); [ $i -eq 5 ] && exit 1; done
+      - name: Restore Playwright browser cache
+        id: playwright-browsers
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ github.workspace }}/.playwright-browsers
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            playwright-chromium-${{ runner.os }}-
+      - name: Install Playwright browsers (cached; no second apt-get)
+        run: npx playwright install chromium
+      - name: Save Playwright browser cache
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.playwright-browsers.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ github.workspace }}/.playwright-browsers
+          key: ${{ steps.playwright-browsers.outputs.cache-primary-key }}
+      - name: Run a11y audit gate (critical + serious fail)
+        run: npm run a11y
+
+  lint:
+    name: "ESLint flat config"
+    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install dependencies (clean, lockfile-pinned)
+        run: npm ci
+      - name: Lint (eslint flat config, src)
+        run: scripts/verify-eslint-config.sh
+
+  format:
+    name: "Prettier format check"
+    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install dependencies (clean, lockfile-pinned)
+        run: npm ci
+      - name: Prettier check on changed frontend files
+        shell: bash
+        run: scripts/verify-frontend-format-changed.sh
+
+  audit:
+    name: npm audit (fail on high/critical)
+    timeout-minutes: 20
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install dependencies (clean, lockfile-pinned)
+        run: npm ci
+      - name: Report all advisories (non-blocking)
+        run: npm audit || true
+      - name: Fail on high/critical advisories
+        run: npm audit --audit-level=high
+
+  docker:
+    name: Docker build + Trivy image scan
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install dependencies (clean, lockfile-pinned)
+        run: npm ci
+      - name: Build console bundle
+        run: npm run build
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+      - name: Build console image (PR read-only, no push)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./Dockerfile
+          target: console
+          push: false
+          load: true
+          tags: eshu-console:ci
+          build-args: |
+            ESHU_GO_IMAGE=${{ env.ESHU_GO_IMAGE }}
+            ESHU_VERSION=${{ github.sha }}
+          platforms: linux/amd64
+      - name: Run Trivy image scan (fail on CRITICAL/HIGH)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: eshu-console:ci
+          severity: CRITICAL,HIGH
+          exit-code: "1"

@@ -1,0 +1,13 @@
+# Allowlist-only build context for the console image (root Dockerfile).
+# Only the Go module files, the console server source, and the prebuilt
+# frontend bundle (dist/, including *.html and assets) enter the context;
+# everything else (node_modules, .git, specs, e2e, prototype) is excluded.
+*
+!go.mod
+!go.sum
+!cmd/
+cmd/*
+!cmd/console
+!cmd/console/**
+!dist/
+!dist/**
