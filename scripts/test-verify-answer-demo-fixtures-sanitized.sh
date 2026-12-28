@@ -120,7 +120,86 @@ repo="$(new_repo)"
 seed "$repo" prototype/story.test.ts "// measured on ${env_prefix}qa in staging"
 check "environment token under prototype is RED" 1 "$(run_gate "$repo")"
 
-# 6. RED: the diagnostic names the offending path.
+# 5. RED: the TF__XX environment-token arm. Assembled at runtime like # 4.
+tf_a="TF__"
+tf_b="AB"
+repo="$(new_repo)"
+seed "$repo" src/api/fixture.test.ts "label: \"${tf_a}${tf_b} token\","
+check "TF__XX token under src is RED" 1 "$(run_gate "$repo")"
+
+# 6. RED: the @scope/ organization-scope arm. Assembled at runtime like # 4.
+scope_a="@ab"
+scope_b="c/pkg"
+repo="$(new_repo)"
+seed "$repo" src/api/fixture.test.ts "dep: \"${scope_a}${scope_b}\","
+check "@scope/ package under src is RED" 1 "$(run_gate "$repo")"
+
+# 7. RED: the mixed-case joined-name arm (first word capitalized, second any
+# case). Assembled at runtime like # 4; only this arm matches the token.
+mix_a="Op"
+mix_b="sqa"
+repo="$(new_repo)"
+seed "$repo" prototype/story.test.ts "measured on ${mix_a}${mix_b} in staging"
+check "mixed-case joined name under prototype is RED" 1 "$(run_gate "$repo")"
+
+# 8. RED: the tail-capital joined-name arm (lowercase first word, capital in
+# the second). Assembled at runtime like # 4; only this arm matches.
+tail_a="ops"
+tail_b="Qa"
+repo="$(new_repo)"
+seed "$repo" prototype/story.test.ts "measured on ${tail_a}${tail_b} in staging"
+check "tail-capital joined name under prototype is RED" 1 "$(run_gate "$repo")"
+
+# 9. RED: the all-lowercase joined-name arm with no hyphen before it.
+# Assembled at runtime like # 4; only this arm matches the token.
+lo_a="op"
+lo_b="sqa"
+repo="$(new_repo)"
+seed "$repo" prototype/story.test.ts "measured on demo ${lo_a}${lo_b} here"
+check "lowercase joined name under prototype is RED" 1 "$(run_gate "$repo")"
+
+# 10. RED: the hyphenated joined-name arm where the hyphen does not follow
+# a digit. Assembled at runtime like # 4; only this arm matches.
+h2_a="pre-op"
+h2_b="sqa!"
+repo="$(new_repo)"
+seed "$repo" prototype/story.test.ts "measured on ${h2_a}${h2_b} in staging"
+check "hyphenated joined name under prototype is RED" 1 "$(run_gate "$repo")"
+
+# 11. RED: the digit-hyphen joined-name arm with a non-hyphen trailer (the
+# ledger hyphen-trailer spelling stays green by carve-out). Assembled at
+# runtime like # 4; only this arm matches.
+h3_a="1-op"
+h3_b="sqa!"
+repo="$(new_repo)"
+seed "$repo" prototype/story.test.ts "measured on run ${h3_a}${h3_b} in staging"
+check "digit-hyphen joined name under prototype is RED" 1 "$(run_gate "$repo")"
+
+# 12. RED: the letter-plus-digits-hyphen joined-name arm. Assembled at
+# runtime like # 4; only this arm matches the token.
+h4_a="s3-op"
+h4_b="sqa-logs"
+repo="$(new_repo)"
+seed "$repo" prototype/story.test.ts "measured on ${h4_a}${h4_b} in staging"
+check "letter-digits-hyphen joined name under prototype is RED" 1 "$(run_gate "$repo")"
+
+# 13. RED: the environment-prefix arm. Assembled at runtime like # 4.
+bg_a="bg-"
+bg_b="prod"
+repo="$(new_repo)"
+seed "$repo" src/api/fixture.test.ts "region ${bg_a}${bg_b} ready"
+check "environment prefix under src is RED" 1 "$(run_gate "$repo")"
+
+# 14. RED: the organization-name arm. Assembled at runtime like # 4 so the
+# name never appears as a contiguous string in this mirror.
+org_a="boa"
+org_b="tsgr"
+org_c="oup"
+repo="$(new_repo)"
+seed "$repo" src/api/fixture.test.ts "vendor ${org_a}${org_b}${org_c} runner"
+check "organization name under src is RED" 1 "$(run_gate "$repo")"
+
+# 15. RED: the diagnostic names the offending path.
 repo="$(new_repo)"
 seed "$repo" src/api/fixture.test.ts 'label: "api-node-boats",'
 set +e
@@ -133,7 +212,7 @@ case "$out" in
   *) printf 'FAIL diagnostic names the offending path: got %q\n' "$out" >&2; failures=$((failures + 1)) ;;
 esac
 
-# 7. GREEN: the generic same-shape replacements stay green.
+# 16. GREEN: the generic same-shape replacements stay green.
 repo="$(new_repo)"
 seed "$repo" src/api/fixture.test.ts 'label: "api-demo-shop",' 'label: "iac-eks-gitops",' 'label: "terraform-stack-demo",'
 seed "$repo" src/components/list.test.tsx 'node("viznode:source", "api-demo-shop", "source_repository");' 'node("viznode:target", "buyer-web", "workload");'
@@ -142,18 +221,18 @@ seed "$repo" prototype/packet.test.ts '"service_id": "workload:api-demo-shop",'
 seed "$repo" prototype/story.test.ts '"source_repo_name": "iac-eks-gitops",'
 check "generic same-shape replacements are GREEN" 0 "$(run_gate "$repo")"
 
-# 8. GREEN: a clean tree passes.
+# 17. GREEN: a clean tree passes.
 repo="$(new_repo)"
 seed "$repo" src/api/fixture.test.ts 'label: "example-shop",'
 check "clean tree is GREEN" 0 "$(run_gate "$repo")"
 
-# 9. Fail closed: a missing target errors (exit 2), never passes.
+# 18. Fail closed: a missing target errors (exit 2), never passes.
 repo="$(mktemp -d)"
 printf '%s\n' "$repo" >>"$tmp_list"
 seed "$repo" src/api/fixture.test.ts 'label: "example-shop",'
 check "missing target directory exits 2" 2 "$(run_gate "$repo")"
 
-# 10. SYNC: both the gate and this mirror are referenced by the CI workflow,
+# 19. SYNC: both the gate and this mirror are referenced by the CI workflow,
 # so a renamed script cannot silently lose CI selection, and both are
 # exposed as npm scripts for local runs. (The monorepo checked
 # gates-02.yaml triggers instead; this standalone repo has no gate
