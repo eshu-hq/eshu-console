@@ -157,6 +157,20 @@ jobs:
         shell: bash
         run: scripts/verify-frontend-format-changed.sh
 
+  fixture-hygiene:
+    name: "Answer demo fixtures sanitized"
+    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Install ripgrep
+        run: command -v rg >/dev/null || { sudo apt-get update && sudo apt-get install -y ripgrep; }
+      - name: Run answer-demo fixture scrubber test mirror
+        run: bash scripts/test-verify-answer-demo-fixtures-sanitized.sh
+      - name: Answer demo fixtures sanitized
+        run: bash scripts/verify-answer-demo-fixtures-sanitized.sh
+
   audit:
     name: npm audit (fail on high/critical)
     timeout-minutes: 20
