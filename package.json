@@ -20,6 +20,8 @@
     "i18n:check": "node src/i18n/check-catalog.mjs",
     "verify": "node scripts/console-verify.mjs",
     "verify:test": "node --test scripts/console-verify.harness.mjs",
+    "fixtures:sanitize": "bash scripts/verify-answer-demo-fixtures-sanitized.sh",
+    "fixtures:sanitize:test": "bash scripts/test-verify-answer-demo-fixtures-sanitized.sh",
     "e2e:mock": "npx tsx e2e/runPerPageE2E.ts",
     "e2e:live": "bash scripts/run-console-live-e2e.sh",
     "a11y": "npx tsx e2e/a11yAudit.ts --gate",
