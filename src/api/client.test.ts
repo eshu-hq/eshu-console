@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { EshuApiClient, readCsrfCookie } from "./client";
+import { ESHU_ENVELOPE_ACCEPT, EshuApiClient, readCsrfCookie } from "./client";
 import {
   normalizeServiceStory,
   probeBrowserSession,
@@ -150,7 +150,85 @@ describe("signInLocal and probeBrowserSession OpenAPI contracts", () => {
 
 describe("EshuApiClient", () => {
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    if (typeof document !== "undefined") {
+      document.cookie = "eshu_csrf=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
+    }
+  });
+
+  it("injects a fresh W3C traceparent alongside Accept on GET requests", async () => {
+    const capturedHeaders: Record<string, string>[] = [];
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      capturedHeaders.push({ ...(init?.headers as Record<string, string>) });
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const client = new EshuApiClient("/eshu-api", 5000);
+    await client.get("/api/v0/ecosystem/overview");
+    await client.get("/api/v0/ecosystem/overview");
+
+    expect(capturedHeaders).toHaveLength(2);
+    for (const headers of capturedHeaders) {
+      expect(headers.Accept).toBe(ESHU_ENVELOPE_ACCEPT);
+      expect(headers.traceparent).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
+    }
+    expect(capturedHeaders[0]?.traceparent).not.toBe(capturedHeaders[1]?.traceparent);
+  });
+
+  it("injects a valid W3C traceparent alongside Accept and X-Eshu-CSRF on POST requests", async () => {
+    document.cookie = "eshu_csrf=csrf-token-123; path=/";
+    let capturedHeaders: Record<string, string> = {};
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      capturedHeaders = { ...(init?.headers as Record<string, string>) };
+      return new Response(JSON.stringify({ status: "authenticated" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const client = new EshuApiClient("/eshu-api", 5000);
+    const res = await client.post("/api/v0/auth/local/login", {
+      login_id: "admin",
+      password: "secret",
+    });
+
+    expect(res.status).toBe("ready");
+    expect(capturedHeaders.Accept).toBe(ESHU_ENVELOPE_ACCEPT);
+    expect(capturedHeaders["Content-Type"]).toBe("application/json");
+    expect(capturedHeaders["X-Eshu-CSRF"]).toBe("csrf-token-123");
+    expect(capturedHeaders.traceparent).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
+  });
+
+  it("honors a valid caller-supplied traceparent and replaces invalid values", async () => {
+    const capturedHeaders: Record<string, string>[] = [];
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      capturedHeaders.push({ ...(init?.headers as Record<string, string>) });
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const callerTraceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+    const client = new EshuApiClient("/eshu-api", 5000);
+
+    await client.get("/api/v0/ecosystem/overview", 5000, { traceparent: callerTraceparent });
+    await client.post("/api/v0/auth/local/login", { ok: true }, 5000, {
+      traceparent: callerTraceparent,
+    });
+    await client.get("/api/v0/ecosystem/overview", 5000, { traceparent: "invalid-header" });
+
+    expect(capturedHeaders[0]?.traceparent).toBe(callerTraceparent);
+    expect(capturedHeaders[1]?.traceparent).toBe(callerTraceparent);
+    expect(capturedHeaders[2]?.traceparent).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
+    expect(capturedHeaders[2]?.traceparent).not.toBe("invalid-header");
   });
 
   it("coalesces identical concurrent GET requests and isolates per-caller timeouts", async () => {

@@ -26,7 +26,8 @@ CVEs, and cloud nodes.
 | Path | What it is |
 | --- | --- |
 | `src/` | v2 React 19 + `@ui-sdk/react` SPA, typed `/eshu-api` client (`src/api/`), spatial canvas components (`src/components/`), and 6 feature workspaces (`src/features/`) |
-| `cmd/console/` + `go.mod` | Static SPA server (`FROM scratch`, UID `65532:65532`, `:8080`, `GET /healthz` + `/readyz`, `/api` + `/eshu-api` 404s) |
+| `cmd/console/` + `go.mod` | Static SPA server (`FROM scratch`, UID `65532:65532`, `:8080`, `GET /healthz`, `/readyz`, `/metrics`, W3C `traceparent` tracing, `/api` + `/eshu-api` 404s) |
+| `docs/reference/telemetry.md` | [Telemetry Reference](docs/reference/telemetry.md): frontend `traceparent` injection, `/metrics`, probes, canonical JSON logs, and OTLP env vars |
 | `Dockerfile`, `.dockerignore` | Multi-arch `ghcr.io/eshu-hq/eshu-console` image build |
 | `e2e/` | Mocked Playwright E2E suite (`e2e:mock`), axe-core a11y gate (`a11y`), and wizard-credential helpers |
 | `specs/` | Feature map (`console-feature-map.v1.yaml`) and shrink-only ESLint ratchet (`console-eslint-ratchet.v1.json`) |

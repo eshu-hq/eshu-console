@@ -243,8 +243,12 @@ func TestRunServesAndShutsDownGracefully(t *testing.T) {
 	addrCh := make(chan net.Addr, 1)
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- run(ctx, config{addr: "127.0.0.1:0", distDir: dir}, nil, func(a net.Addr) {
-			addrCh <- a
+		errCh <- run(ctx, config{addr: "127.0.0.1:0", distDir: dir}, runOptions{
+			logWriter:              io.Discard,
+			disableGlobalProviders: true,
+			onListen: func(a net.Addr) {
+				addrCh <- a
+			},
 		})
 	}()
 
