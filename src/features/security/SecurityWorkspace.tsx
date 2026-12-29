@@ -1,0 +1,816 @@
+import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
+import { Toggle } from "@ui-sdk/react/toggle";
+import { AlertTriangle, ArrowRight, CheckCircle2, Download, Search } from "lucide-react";
+import { useMemo, useState } from "react";
+import type React from "react";
+
+import { SECURITY_REAL_DATA } from "../../data/realShapeFixtures";
+import { exportJsonPacket, exportMarkdownPacket, isNoisePath } from "../../utils/exportDossier";
+
+interface Props {
+  readonly initialTab?: string;
+  readonly initialCveId?: string;
+  readonly onOpenServiceStory: (serviceId: string) => void;
+}
+
+export function SecurityWorkspace({
+  initialTab = "command",
+  initialCveId,
+  onOpenServiceStory,
+}: Props): React.JSX.Element {
+  const [activeTab, setActiveTab] = useState(initialTab);
+  const [selectedCveId, setSelectedCveId] = useState(
+    initialCveId ?? SECURITY_REAL_DATA.cveCorrelations[0].cveId,
+  );
+  const [impactFilter, setImpactFilter] = useState<"affected_exact" | "all">("affected_exact");
+  const [exploitOnly, setExploitOnly] = useState(false);
+  const [fixOnly, setFixOnly] = useState(false);
+  const [hideNoise, setHideNoise] = useState(true);
+  const [searchQuery, setSearchQuery] = useState("");
+
+  const posture = SECURITY_REAL_DATA.posture;
+  const computeTotal = Math.max(
+    1,
+    posture.computeFixBuckets.osUpdate +
+      posture.computeFixBuckets.kernelReboot +
+      posture.computeFixBuckets.appDepUpgrade +
+      posture.computeFixBuckets.noFixYet,
+  );
+
+  const filteredFindings = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return SECURITY_REAL_DATA.findings.filter((f) => {
+      if (impactFilter === "affected_exact" && f.impactStatus !== "affected_exact") return false;
+      if (exploitOnly && !f.exploitAvailable) return false;
+      if (fixOnly && !f.fixAvailable) return false;
+      if (
+        q &&
+        ![f.cveId, f.packageName, f.ecosystem, f.repoSlug, f.serviceName, f.remediation]
+          .join(" ")
+          .toLowerCase()
+          .includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [impactFilter, exploitOnly, fixOnly, searchQuery]);
+
+  const visibleSecrets = useMemo(
+    () =>
+      hideNoise
+        ? SECURITY_REAL_DATA.secretsAndCodeql.filter((s) => !isNoisePath(s.filePath))
+        : SECURITY_REAL_DATA.secretsAndCodeql,
+    [hideNoise],
+  );
+  const filteredNoiseCount = SECURITY_REAL_DATA.secretsAndCodeql.length - visibleSecrets.length;
+
+  const activeCve = useMemo(
+    () =>
+      SECURITY_REAL_DATA.cveCorrelations.find((c) => c.cveId === selectedCveId) ??
+      SECURITY_REAL_DATA.cveCorrelations[0],
+    [selectedCveId],
+  );
+
+  const exportCveBrief = () => {
+    const md = `# CVE Correlation Brief: ${activeCve.cveId} (${activeCve.ghsaId})
+
+- **Package:** ${activeCve.packageLabel}
+- **EPSS:** ${activeCve.epss}
+- **Fixed Versions:** ${activeCve.fixedVersions}
+- **Correlates Code & Cloud:** ${activeCve.correlatesCodeAndCloud ? "Yes" : "No"}
+- **Code Impact:** ${activeCve.codeRepos.map((r) => r.name).join(", ")}
+- **Containers:** ${activeCve.containers.label} (${activeCve.containers.sbomCount} SBOMs)
+- **Cloud Runtime:** ${activeCve.cloudRuntime.source} (${activeCve.cloudRuntime.status})
+- **Host Blast Radius:** ${activeCve.blastRadiusHost.hostId} (Risk ${activeCve.blastRadiusHost.riskScore})
+
+## Missing Bridges
+${activeCve.missingBridges.map((b) => `- \`${b.code}\`: ${b.explanation}`).join("\n")}
+
+## Remediation
+\`\`\`bash
+${activeCve.remediationCmd}
+\`\`\`
+`;
+    exportMarkdownPacket(activeCve.cveId, md);
+  };
+
+  return (
+    <div className="workspace-scroll">
+      <div className="panel-head" style={{ marginBottom: 10 }}>
+        <h1 className="hero-title">Security Command, Vulnerability Query &amp; CVE Correlation</h1>
+        <div style={{ display: "flex", gap: 8 }}>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => exportJsonPacket("security-posture", SECURITY_REAL_DATA)}
+          >
+            <Download size={13} /> Export Security JSON
+          </button>
+          <button type="button" className="icon-btn primary" onClick={exportCveBrief}>
+            Export CVE Brief (MD)
+          </button>
+        </div>
+      </div>
+
+      <Tabs
+        value={activeTab}
+        onValueChange={(v) => {
+          if (v) setActiveTab(v);
+        }}
+        className="tabs-root"
+      >
+        <TabsList className="tabs-list" aria-label="Security workbench sections">
+          <TabsTab value="command" className="tabs-tab">
+            Command &amp; Top Actions
+          </TabsTab>
+          <TabsTab value="vulns" className="tabs-tab">
+            Vulnerability Search ({posture.codeAffectedExact.toLocaleString()})
+          </TabsTab>
+          <TabsTab value="correlation" className="tabs-tab">
+            CVE Correlation
+          </TabsTab>
+          <TabsTab value="toxic" className="tabs-tab">
+            Toxic Hosts ({posture.toxicHostsUnique})
+          </TabsTab>
+          <TabsTab value="secrets" className="tabs-tab">
+            Secrets &amp; CodeQL
+          </TabsTab>
+          <TabsTab value="network" className="tabs-tab">
+            Network &amp; Edge ({posture.securityGroupsMatched})
+          </TabsTab>
+          <TabsIndicator className="tabs-indicator" />
+        </TabsList>
+
+        {/* Tab 1: Command & Top Actions (Real-Data Mockup 2) */}
+        <TabsPanel value="command" className="tabs-panel">
+          <div className="kpi-grid-4">
+            <div className="kpi-card">
+              <div className="kpi-big" style={{ color: "var(--rose)" }}>
+                {posture.computeCriticalExploitFix.toLocaleString()}
+              </div>
+              <div className="kpi-name">Critical w/ Exploit + Fix</div>
+              <div className="kpi-sub">
+                out of {posture.computeTotalFindings.toLocaleString()} compute findings ·{" "}
+                {posture.computeTotalResources.toLocaleString()} hosts
+              </div>
+            </div>
+            <div className="kpi-card">
+              <div className="kpi-big" style={{ color: "var(--amber)" }}>
+                {posture.codeAffectedExact.toLocaleString()}
+              </div>
+              <div className="kpi-name">Affected Code Findings</div>
+              <div className="kpi-sub">
+                {posture.codeTotalFindings.toLocaleString()} total ·{" "}
+                {posture.codeRuledOut.toLocaleString()} ruled out · {posture.codeAffectedRepos}{" "}
+                repos
+              </div>
+            </div>
+            <div className="kpi-card">
+              <div className="kpi-big" style={{ color: "var(--rose)" }}>
+                {posture.toxicHostsUnique}
+              </div>
+              <div className="kpi-name">Toxic Hosts</div>
+              <div className="kpi-sub">
+                {posture.toxicHostsTotalFindings} stacked-risk combos · {posture.toxicHostsCritical}{" "}
+                critical
+              </div>
+            </div>
+            <div className="kpi-card">
+              <div className="kpi-big" style={{ color: "var(--cyan)" }}>
+                {posture.cloudFindingsTotal.toLocaleString()}
+              </div>
+              <div className="kpi-name">Active Cloud Findings</div>
+              <div className="kpi-sub">
+                {posture.cloudBySource.inspector2.toLocaleString()} Inspector2 ·{" "}
+                {posture.cloudBySource.securityhub} SecHub · {posture.cloudBySource.guardduty}{" "}
+                GuardDuty
+              </div>
+            </div>
+          </div>
+
+          <div className="split-60-40">
+            <div>
+              <div className="panel-card">
+                <div className="panel-head">
+                  <h2 className="panel-title">
+                    Top Ranked Remediation Actions ({SECURITY_REAL_DATA.topActions.length}{" "}
+                    candidates)
+                  </h2>
+                  <span className="pill">Score-ranked</span>
+                </div>
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Rank</th>
+                      <th>Action</th>
+                      <th>Score</th>
+                      <th>Impact</th>
+                      <th>Category</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {SECURITY_REAL_DATA.topActions.map((a) => (
+                      <tr
+                        key={a.actionId}
+                        tabIndex={0}
+                        onClick={() => {
+                          if (a.actionId.includes("CVE-2026-00912")) {
+                            setSelectedCveId("CVE-2026-00912");
+                            setActiveTab("correlation");
+                          } else {
+                            setActiveTab("toxic");
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            if (a.actionId.includes("CVE-2026-00912")) {
+                              setSelectedCveId("CVE-2026-00912");
+                              setActiveTab("correlation");
+                            } else {
+                              setActiveTab("toxic");
+                            }
+                          }
+                        }}
+                      >
+                        <td className="mono">#{a.rank}</td>
+                        <td className="mono" style={{ color: "var(--text)" }}>
+                          {a.actionId}
+                        </td>
+                        <td>
+                          <span className={`pill ${a.tone}`}>Score {a.score.toLocaleString()}</span>
+                        </td>
+                        <td>{a.impactText}</td>
+                        <td>
+                          <span className="pill">{a.category}</span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="panel-card">
+                <div className="panel-head">
+                  <h2 className="panel-title">
+                    Actionable Compute Fix Buckets ({posture.computeTotalResources.toLocaleString()}{" "}
+                    Compute Resources)
+                  </h2>
+                </div>
+                <div className="seg-bar">
+                  <div
+                    style={{
+                      width: `${(posture.computeFixBuckets.osUpdate / computeTotal) * 100}%`,
+                      background: "var(--emerald)",
+                    }}
+                  />
+                  <div
+                    style={{
+                      width: `${(posture.computeFixBuckets.kernelReboot / computeTotal) * 100}%`,
+                      background: "var(--amber)",
+                    }}
+                  />
+                  <div
+                    style={{
+                      width: `${(posture.computeFixBuckets.appDepUpgrade / computeTotal) * 100}%`,
+                      background: "var(--cyan)",
+                    }}
+                  />
+                  <div
+                    style={{
+                      width: `${(posture.computeFixBuckets.noFixYet / computeTotal) * 100}%`,
+                      background: "#52525b",
+                    }}
+                  />
+                </div>
+                <div className="seg-legend">
+                  <span>● {posture.computeFixBuckets.osUpdate.toLocaleString()} OS Update</span>
+                  <span>
+                    ● {posture.computeFixBuckets.kernelReboot.toLocaleString()} Kernel Reboot
+                  </span>
+                  <span>
+                    ● {posture.computeFixBuckets.appDepUpgrade.toLocaleString()} App Dep Upgrade
+                  </span>
+                  <span>● {posture.computeFixBuckets.noFixYet.toLocaleString()} No Fix Yet</span>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div className="panel-card">
+                <div className="panel-head">
+                  <h2 className="panel-title">Real Correlation Bridge Coverage</h2>
+                </div>
+                {posture.correlationCoverage.map((b) => (
+                  <div key={b.label} style={{ marginBottom: 12 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
+                      <span style={{ color: "var(--text)" }}>{b.label}</span>
+                      <span className="mono" style={{ color: "var(--text-muted)" }}>
+                        {b.pct !== null ? `${b.pct}% · ${b.detail}` : b.detail}
+                      </span>
+                    </div>
+                    <div className="bridge-bar-bg">
+                      <div
+                        className="bridge-bar-fill"
+                        style={{
+                          width: b.pct !== null ? `${Math.max(b.pct, 2)}%` : "100%",
+                          background:
+                            b.tone === "emerald"
+                              ? "var(--emerald)"
+                              : b.tone === "amber"
+                                ? "var(--amber)"
+                                : "var(--rose)",
+                          opacity: b.pct === null ? 0.35 : 1,
+                        }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="panel-card">
+                <div className="panel-head">
+                  <h2 className="panel-title">Quick Drill-Downs</h2>
+                </div>
+                <button
+                  type="button"
+                  className="cta-btn"
+                  style={{ justifyContent: "space-between", marginTop: 0, marginBottom: 8 }}
+                  onClick={() => {
+                    setSelectedCveId("CVE-2026-00101");
+                    setActiveTab("correlation");
+                  }}
+                >
+                  <span>Inspect CVE-2026-00101 Correlation</span>
+                  <ArrowRight size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  style={{
+                    width: "100%",
+                    justifyContent: "space-between",
+                    marginBottom: 8,
+                    padding: "9px 12px",
+                  }}
+                  onClick={() => setActiveTab("secrets")}
+                >
+                  <span>
+                    View {posture.hardcodedSecretsCount} Hardcoded Secrets (Metadata Only)
+                  </span>
+                  <ArrowRight size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  style={{ width: "100%", justifyContent: "space-between", padding: "9px 12px" }}
+                  onClick={() => setActiveTab("network")}
+                >
+                  <span>
+                    Review {posture.securityGroupsMatched} Security Groups (Internet Ingress)
+                  </span>
+                  <ArrowRight size={14} />
+                </button>
+              </div>
+            </div>
+          </div>
+        </TabsPanel>
+
+        {/* Tab 2: Searchable Vulnerability Workbench */}
+        <TabsPanel value="vulns" className="tabs-panel">
+          <div className="filter-bar">
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                background: "var(--surface)",
+                border: "1px solid var(--border)",
+                borderRadius: 8,
+                padding: "4px 10px",
+              }}
+            >
+              <Search size={13} color="#71717a" />
+              <input
+                aria-label="Filter vulnerability findings"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Query cve_id, package, repo, service…"
+                style={{
+                  background: "transparent",
+                  border: 0,
+                  outline: "none",
+                  color: "var(--text)",
+                  fontSize: 12,
+                  width: 220,
+                }}
+              />
+            </div>
+            <Toggle
+              pressed={impactFilter === "affected_exact"}
+              onPressedChange={(p) => setImpactFilter(p ? "affected_exact" : "all")}
+              className="chip-btn"
+            >
+              impact_status: {impactFilter}
+            </Toggle>
+            <Toggle pressed={exploitOnly} onPressedChange={setExploitOnly} className="chip-btn">
+              exploit_available: true
+            </Toggle>
+            <Toggle pressed={fixOnly} onPressedChange={setFixOnly} className="chip-btn">
+              fix_available: true
+            </Toggle>
+          </div>
+
+          <div className="panel-card">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>CVE ID</th>
+                  <th>Package / Ecosystem</th>
+                  <th>Status</th>
+                  <th>Repository / Service</th>
+                  <th>Remediation</th>
+                  <th>CVSS</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredFindings.map((f) => {
+                  const canDrillDown = SECURITY_REAL_DATA.cveCorrelations.some(
+                    (c) => c.cveId === f.cveId,
+                  );
+                  return (
+                    <tr
+                      key={f.id}
+                      tabIndex={canDrillDown ? 0 : undefined}
+                      onClick={
+                        canDrillDown
+                          ? () => {
+                              setSelectedCveId(f.cveId);
+                              setActiveTab("correlation");
+                            }
+                          : undefined
+                      }
+                      onKeyDown={
+                        canDrillDown
+                          ? (e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                setSelectedCveId(f.cveId);
+                                setActiveTab("correlation");
+                              }
+                            }
+                          : undefined
+                      }
+                    >
+                      <td className="mono" style={{ color: "var(--text)", fontWeight: 500 }}>
+                        {f.cveId}
+                      </td>
+                      <td className="mono">
+                        {f.packageName}@{f.observedVersion} · {f.ecosystem}
+                      </td>
+                      <td>
+                        <span
+                          className={`pill ${f.impactStatus === "affected_exact" ? "rose" : ""}`}
+                        >
+                          {f.impactStatus}
+                        </span>
+                      </td>
+                      <td className="mono">
+                        <span className="pill cyan">{f.serviceName}</span>
+                      </td>
+                      <td>{f.remediation}</td>
+                      <td>
+                        <span className={`pill ${f.severity === "critical" ? "rose" : "warn"}`}>
+                          {f.cvss} {f.severity}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </TabsPanel>
+
+        {/* Tab 3: Interactive 5-Column CVE Correlation Explainer (Real-Data Mockup 3) */}
+        <TabsPanel value="correlation" className="tabs-panel">
+          <div className="filter-bar">
+            {SECURITY_REAL_DATA.cveCorrelations.map((c) => (
+              <button
+                key={c.cveId}
+                type="button"
+                className={`chip-btn ${c.cveId === activeCve.cveId ? "active" : ""}`}
+                onClick={() => setSelectedCveId(c.cveId)}
+              >
+                {c.cveId} ({c.packageLabel.split(" ")[0]})
+              </button>
+            ))}
+          </div>
+
+          <div className="hero-card">
+            <div>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                <h2 className="hero-title">{activeCve.cveId}</h2>
+                <span className="pill">{activeCve.ghsaId}</span>
+                <span className="pill cyan">{activeCve.packageLabel}</span>
+              </div>
+              <div style={{ fontSize: 12, color: "var(--text-subtle)", marginTop: 6 }}>
+                Sources: {activeCve.sources}
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <span className="pill rose">EPSS {activeCve.epss}</span>
+              <span className="pill proven">Fixed: {activeCve.fixedVersions}</span>
+              <span className={`pill ${activeCve.correlatesCodeAndCloud ? "proven" : "warn"}`}>
+                {activeCve.correlatesCodeAndCloud
+                  ? "Correlates Code & Cloud"
+                  : "Code-Only Observed"}
+              </span>
+            </div>
+          </div>
+
+          {/* 5-Column Causal Correlation Chain */}
+          <div className="cve-chain-grid" aria-label="Causal correlation chain">
+            <div>
+              <div className="cve-col-title" style={{ color: "var(--violet)" }}>
+                1 · Code Impact ({activeCve.codeRepos.length} Repos)
+              </div>
+              {activeCve.codeRepos.map((r) => (
+                <div key={r.name} className="cve-box">
+                  <div className="mono" style={{ fontWeight: 500, color: "var(--text)" }}>
+                    {r.name}
+                  </div>
+                  <div style={{ fontSize: 11, color: "var(--text-subtle)", marginTop: 3 }}>
+                    {r.detail}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div>
+              <div className="cve-col-title" style={{ color: "var(--cyan)" }}>
+                2 · Provider Alerts ({activeCve.providerAlert.count})
+              </div>
+              <div className="cve-box">
+                <div style={{ fontWeight: 500 }}>{activeCve.providerAlert.provider}</div>
+                <div style={{ marginTop: 6 }}>
+                  <span
+                    className={`pill ${activeCve.providerAlert.state === "Fixed" ? "proven" : "warn"}`}
+                  >
+                    State: {activeCve.providerAlert.state}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div className="cve-col-title" style={{ color: "var(--blue)" }}>
+                3 · Containers &amp; SBOMs
+              </div>
+              <div className="cve-box">
+                <div style={{ fontWeight: 500 }}>{activeCve.containers.label}</div>
+                <div style={{ marginTop: 6 }}>
+                  <span className="pill proven">
+                    <CheckCircle2 size={11} /> Proven
+                  </span>
+                </div>
+              </div>
+              <div className="cve-box dashed-warn">
+                <div style={{ fontWeight: 500, color: "#fde68a" }}>
+                  {activeCve.containers.sbomCount} SBOM Attachments
+                </div>
+                <div className="mono" style={{ fontSize: 10.5, color: "#fcd34d", marginTop: 4 }}>
+                  Missing Bridge: no_sbom_attachment
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div className="cve-col-title" style={{ color: "var(--amber)" }}>
+                4 · Cloud Runtime ({activeCve.cloudRuntime.count})
+              </div>
+              <div className={`cve-box ${activeCve.cloudRuntime.count === 0 ? "dashed-warn" : ""}`}>
+                <div style={{ fontWeight: 500 }}>{activeCve.cloudRuntime.source}</div>
+                <div style={{ marginTop: 6 }}>
+                  <span className={`pill ${activeCve.cloudRuntime.count > 0 ? "rose" : "warn"}`}>
+                    {activeCve.cloudRuntime.status}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div className="cve-col-title" style={{ color: "var(--rose)" }}>
+                5 · Host Blast Radius
+              </div>
+              <div className="cve-box">
+                <div className="mono" style={{ fontWeight: 500 }}>
+                  {activeCve.blastRadiusHost.hostId}
+                </div>
+                <div style={{ fontSize: 11, color: "var(--text-subtle)", marginTop: 3 }}>
+                  {activeCve.blastRadiusHost.account}
+                </div>
+                {activeCve.blastRadiusHost.riskScore > 0 ? (
+                  <div style={{ marginTop: 6 }}>
+                    <span className="pill rose">
+                      Risk Score: {activeCve.blastRadiusHost.riskScore}
+                    </span>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          </div>
+
+          <div className="split-55-45">
+            <div className="panel-card">
+              <div className="panel-head">
+                <h2 className="panel-title">
+                  Why Some Hops Are Unproven (Missing Bridges · {activeCve.missingBridges.length})
+                </h2>
+              </div>
+              {activeCve.missingBridges.map((mb) => (
+                <div key={mb.code} className="cve-box dashed-warn" style={{ marginBottom: 10 }}>
+                  <div
+                    className="mono"
+                    style={{ color: "#fde68a", fontSize: 11.5, fontWeight: 600 }}
+                  >
+                    <AlertTriangle size={12} style={{ verticalAlign: "middle", marginRight: 5 }} />
+                    {mb.code}
+                  </div>
+                  <p
+                    style={{
+                      margin: "6px 0 0",
+                      fontSize: 12,
+                      color: "var(--text-muted)",
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    {mb.explanation}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            <div className="panel-card">
+              <div className="panel-head">
+                <h2 className="panel-title">Remediation &amp; Export</h2>
+              </div>
+              <div className="diff-box" style={{ marginBottom: 12 }}>
+                <span className="diff-add">$ {activeCve.remediationCmd}</span>
+              </div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  type="button"
+                  className="cta-btn"
+                  style={{ marginTop: 0 }}
+                  onClick={() => onOpenServiceStory(activeCve.affectedServiceId)}
+                >
+                  Open {activeCve.affectedServiceLabel} Service Story →
+                </button>
+                <button type="button" className="icon-btn" onClick={exportCveBrief}>
+                  Export Brief (MD)
+                </button>
+              </div>
+            </div>
+          </div>
+        </TabsPanel>
+
+        {/* Tab 4: Toxic Hosts */}
+        <TabsPanel value="toxic" className="tabs-panel">
+          <div className="panel-card">
+            <div className="panel-head">
+              <h2 className="panel-title">
+                Stacked-Risk Toxic Hosts ({posture.toxicHostsTotalFindings} findings across{" "}
+                {posture.toxicHostsUnique} hosts)
+              </h2>
+            </div>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Host</th>
+                  <th>Rule</th>
+                  <th>Account / Region</th>
+                  <th>IAM Profile</th>
+                  <th>Factors</th>
+                  <th>Risk Score</th>
+                </tr>
+              </thead>
+              <tbody>
+                {SECURITY_REAL_DATA.toxicHosts.map((h) => (
+                  <tr key={h.uid}>
+                    <td className="mono" style={{ color: "var(--text)" }}>
+                      {h.host}
+                    </td>
+                    <td className="mono">{h.ruleId}</td>
+                    <td className="mono">
+                      {h.account} · {h.region}
+                    </td>
+                    <td className="mono">{h.profile}</td>
+                    <td className="mono">{h.factorCount}</td>
+                    <td>
+                      <span className="pill rose">{h.riskScore}</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </TabsPanel>
+
+        {/* Tab 5: Secrets & CodeQL (Working Noise Path Filter!) */}
+        <TabsPanel value="secrets" className="tabs-panel">
+          <div className="filter-bar">
+            <Toggle pressed={hideNoise} onPressedChange={setHideNoise} className="chip-btn">
+              Hide test/fixture/doc paths ({filteredNoiseCount} filtered)
+            </Toggle>
+            <span className="pill">metadata_only: true (zero raw secret values)</span>
+          </div>
+          <div className="panel-card">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Source</th>
+                  <th>Rule</th>
+                  <th>Severity</th>
+                  <th>Repository &amp; File</th>
+                  <th>Metadata</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleSecrets.map((s) => (
+                  <tr key={s.id}>
+                    <td>
+                      <span className="pill">{s.tool}</span>
+                    </td>
+                    <td className="mono" style={{ color: "var(--text)" }}>
+                      {s.ruleId}
+                    </td>
+                    <td>
+                      <span className={`pill ${s.severity === "HIGH" ? "rose" : "warn"}`}>
+                        {s.severity}
+                      </span>
+                    </td>
+                    <td className="mono">
+                      {s.repoSlug} · {s.filePath}:{s.line}
+                    </td>
+                    <td className="mono">{s.meta}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </TabsPanel>
+
+        {/* Tab 6: Network Security Groups & Cloudflare Edge */}
+        <TabsPanel value="network" className="tabs-panel">
+          <div className="cve-box dashed-warn" style={{ marginBottom: 14 }}>
+            <div style={{ fontWeight: 600, color: "#fde68a" }}>
+              Cloudflare Edge &amp; DNS Degraded (Tracked in eshu-api#929)
+            </div>
+            <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
+              GET /api/v0/security/edge/cloudflare returns 503 when unconfigured; AWS Security
+              Groups below load natively from GET /api/v0/security/network/security-groups (
+              {posture.securityGroupsMatched} matched).
+            </div>
+          </div>
+          <div className="panel-card">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Security Group</th>
+                  <th>Account / Region</th>
+                  <th>Attached ENIs</th>
+                  <th>Internet Ingress</th>
+                  <th>Risk Flags</th>
+                </tr>
+              </thead>
+              <tbody>
+                {SECURITY_REAL_DATA.securityGroups.map((sg) => (
+                  <tr key={sg.id}>
+                    <td>
+                      <div style={{ color: "var(--text)", fontWeight: 500 }}>{sg.name}</div>
+                      <div className="mono" style={{ fontSize: 10.5 }}>
+                        {sg.id}
+                      </div>
+                    </td>
+                    <td className="mono">
+                      {sg.account} · {sg.region}
+                    </td>
+                    <td className="mono">{sg.attachedEnis}</td>
+                    <td className="mono">{sg.internetIngress}</td>
+                    <td>
+                      <span className={`pill ${sg.riskFlags > 0 ? "rose" : "proven"}`}>
+                        {sg.riskFlags} flags
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </TabsPanel>
+      </Tabs>
+    </div>
+  );
+}

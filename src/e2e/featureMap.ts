@@ -4,12 +4,9 @@
 // parses with JSON.parse and needs no YAML dependency. Unknown keys are errors:
 // a typo must not silently drop an invariant.
 
-import { matchPath, matchRoutes } from "react-router";
-
 import { missingProductionRoutePaths, unknownRoutePaths } from "../appRoutePaths";
 
 export type FeatureInteraction =
-  // observe is the flow on a read-only surface: the target only has to be shown.
   | { readonly action: "click" | "observe"; readonly target: string; readonly purpose: string }
   | {
       readonly action: "fill" | "select";
@@ -68,6 +65,15 @@ function list(source: JsonObject, key: string, where: string): readonly unknown[
   return value;
 }
 
+function matchRoutePattern(pattern: string, pathname: string): boolean {
+  const normPattern = pattern.length > 1 ? pattern.replace(/\/+$/, "") : pattern;
+  const normPath = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  const patternParts = normPattern.split("/").filter(Boolean);
+  const pathParts = normPath.split("/").filter(Boolean);
+  if (patternParts.length !== pathParts.length) return false;
+  return patternParts.every((seg, i) => seg.startsWith(":") || seg === pathParts[i]);
+}
+
 function interaction(value: unknown, where: string): FeatureInteraction {
   const source = objectWithKeys(value, where, ["action", "target", "value", "purpose"]);
   const action = text(source, "action", where);
@@ -112,8 +118,8 @@ function feature(value: unknown, index: number): ConsoleFeature {
   if (!slugPattern.test(id)) fail(id, `"id" must be a lowercase slug`);
   const route = text(source, "route", id);
   const entry = text(source, "entry", id);
-  const entryPath = entry.split("?")[0];
-  if (!entry.startsWith("/") || matchPath({ path: route, end: true }, entryPath) === null) {
+  const entryPath = entry.split("?")[0] ?? entry;
+  if (!entry.startsWith("/") || !matchRoutePattern(route, entryPath)) {
     fail(id, `entry "${entry}" does not match route "${route}"`);
   }
   const interactions = list(source, "interactions", id);
@@ -155,22 +161,13 @@ export function parseFeatureMap(source: string): ConsoleFeatureMap {
   return { features };
 }
 
-// featureForPath names the feature whose route a pathname is on, ranking routes
-// as the Console router does, or undefined when no mapped route matches.
 export function featureForPath(
   features: readonly ConsoleFeature[],
   pathname: string,
 ): ConsoleFeature | undefined {
-  const matches = matchRoutes(
-    features.map((entry) => ({ path: entry.route, id: entry.id })),
-    pathname,
-  );
-  const id = matches?.[matches.length - 1]?.route.id;
-  return features.find((entry) => entry.id === id);
+  return features.find((entry) => matchRoutePattern(entry.route, pathname));
 }
 
-// featureMapRouteDrift reports both ways the map can fall out of step with
-// APP_ROUTE_PATHS. Both lists are empty when they agree.
 export function featureMapRouteDrift(features: readonly ConsoleFeature[]): {
   readonly missing: readonly string[];
   readonly stale: readonly string[];

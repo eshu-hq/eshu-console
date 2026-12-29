@@ -154,10 +154,22 @@ export default tseslint.config(
                 "src/api/ is the transport/data layer and must not import page modules from src/pages/.",
             },
             {
+              target: "./src/api",
+              from: "./src/features",
+              message:
+                "src/api/ is the transport/data layer and must not import feature workspaces from src/features/.",
+            },
+            {
               target: "./src/components",
               from: "./src/pages",
               message:
                 "src/components/ holds shared UI primitives and must not import page modules from src/pages/.",
+            },
+            {
+              target: "./src/components",
+              from: "./src/features",
+              message:
+                "src/components/ holds shared UI primitives and must not import feature workspaces from src/features/.",
             },
           ],
         },
@@ -202,7 +214,7 @@ export default tseslint.config(
   // and requestIdleCallback calls in console pages and admin panels, with a
   // shrink-only per-file baseline for pre-existing callsites.
   {
-    files: ["src/pages/**/*.{ts,tsx}", "src/admin/**/*.{ts,tsx}"],
+    files: ["src/pages/**/*.{ts,tsx}", "src/features/**/*.{ts,tsx}", "src/admin/**/*.{ts,tsx}"],
     ignores: ["**/*.test.ts", "**/*.test.tsx"],
     plugins: {
       "console-guard": consoleGuardPlugin,

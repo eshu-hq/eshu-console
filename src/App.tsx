@@ -1,500 +1,738 @@
-import { Bell, Search, ShieldCheck } from "lucide-react";
 import {
-  Suspense,
-  lazy,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type FormEvent,
-  type KeyboardEvent,
-  type MouseEvent,
-} from "react";
-import { useLocation, useNavigate } from "react-router";
-
-import { logout } from "./api/authSession";
-import { EshuApiClient } from "./api/client";
-import type { BrowserSessionResponse } from "./api/client";
-import { createDemoApiClient, demoApiBaseUrl, demoRepositories } from "./api/demoClient";
-import type { RepoListItem } from "./api/repoCatalog";
-import { bootFromSession } from "./appBoot";
-import { createConnect } from "./appConnect";
-import { seedRetryKey } from "./appConnectSeed";
-import { AppRoutes } from "./appRoutes";
-import { repositorySearchDestination } from "./appSearchRouting";
-import { buildAllowedNavSet } from "./auth/capabilityAccess";
-import { AppSidebar } from "./components/AppSidebar";
-import { ConnectionState, SourcePopover, type SourceState } from "./components/SourceControls";
-import { ThemeToggle } from "./components/ThemeToggle";
-import { loadConsoleEnvironment, saveConsoleEnvironment } from "./config/environment";
-import { demoModel } from "./console/demoModel";
-import { emptyConsoleModel } from "./console/liveModel";
-import type { ConsoleModel } from "./console/types";
-import { NAV_ITEMS, type NavItem } from "./i18n/navigation";
-import { ConsoleI18nProvider, FormattedMessage, useConsoleIntl } from "./i18n/provider";
-import { shellMessageDescriptors } from "./i18n/shellMessages";
-import { AuthGate } from "./pages/AuthGate";
+  SegmentedControl,
+  SegmentedControlIndicator,
+  SegmentedControlItem,
+} from "@ui-sdk/react/segmented-control";
+import { useShortcutHint } from "@ui-sdk/react/shortcuts";
+import { Toggle } from "@ui-sdk/react/toggle";
 import {
-  loadingRepositoryCatalog,
-  readyRepositoryCatalog,
-  useConsoleModelLifecycle,
-  useRepositoryCatalogLifecycle,
-} from "./repositoryCatalogLifecycle";
-import "./styles.css";
-import "./theme/theme.css";
-import "./appShell.css";
+  ArrowLeft,
+  Box,
+  Cpu,
+  Database,
+  FolderGit2,
+  Globe,
+  Network,
+  Pause,
+  Play,
+  Radio,
+  Search,
+  Server,
+  Shield,
+  Table2,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
+import type React from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 
-// The service drawer only mounts after a click, so it is code-split to keep
-// its deployment and IaC sections out of the eagerly loaded main bundle.
-const ServiceDrawer = lazy(() =>
-  import("./components/ServiceDrawer").then((module) => ({ default: module.ServiceDrawer })),
+import {
+  fetchLiveOverview,
+  probeBrowserSession,
+  type BrowserSessionState,
+  type LiveOverviewState,
+} from "./api/liveAdapters";
+import { APP_ROUTE_PATHS, workspaceForPathname, type WorkspaceId } from "./appRoutePaths";
+import { SignInShell } from "./components/auth/SignInShell";
+import { CommandPalette } from "./components/CommandPalette";
+import { InspectorDrawer } from "./components/InspectorDrawer";
+import { KnowledgeGlobe } from "./components/KnowledgeGlobe";
+import { ServiceBlastGraph } from "./components/ServiceBlastGraph";
+import {
+  FLEET_TRUTH,
+  GRAPH_EDGES,
+  GRAPH_NODES,
+  LAYER_COLORS,
+  LAYER_LABELS,
+  type GraphNode,
+  type NodeLayer,
+} from "./data/mockGraph";
+import { SERVICE_STORIES } from "./data/realShapeFixtures";
+
+const ServiceStoryWorkspace = lazy(() =>
+  import("./features/services/ServiceStoryWorkspace").then((m) => ({
+    default: m.ServiceStoryWorkspace,
+  })),
+);
+const RepositoriesWorkspace = lazy(() =>
+  import("./features/repositories/RepositoriesWorkspace").then((m) => ({
+    default: m.RepositoriesWorkspace,
+  })),
+);
+const SecurityWorkspace = lazy(() =>
+  import("./features/security/SecurityWorkspace").then((m) => ({
+    default: m.SecurityWorkspace,
+  })),
+);
+const InfraK8sWorkspace = lazy(() =>
+  import("./features/infra/InfraK8sWorkspace").then((m) => ({
+    default: m.InfraK8sWorkspace,
+  })),
+);
+const SystemWorkspace = lazy(() =>
+  import("./features/system/SystemWorkspace").then((m) => ({
+    default: m.SystemWorkspace,
+  })),
 );
 
-export const App = (): React.JSX.Element => (
-  <ConsoleI18nProvider>
-    <AppShell />
-  </ConsoleI18nProvider>
-);
-function AppShell(): React.JSX.Element {
-  const intl = useConsoleIntl();
-  const location = useLocation();
-  const navigate = useNavigate();
-  const env = loadConsoleEnvironment();
-  const hasDemoEnv = env.mode === "demo";
-  const hasSavedEnv = env.mode === "private" && (env.apiBaseUrl || "").length > 0;
-  const {
-    activate: activateModel,
-    model,
-    replace: setModel,
-  } = useConsoleModelLifecycle(hasDemoEnv ? demoModel : emptyConsoleModel());
-  const [source, setSource] = useState<SourceState>({
-    base: hasDemoEnv ? demoApiBaseUrl : env.apiBaseUrl || "/eshu-api/",
-    key: env.apiKey || "",
-    mode: hasDemoEnv ? "demo" : "private",
-    status: hasDemoEnv ? "connected" : hasSavedEnv ? "connecting" : "needs-connection",
-    msg: "",
-  });
-  const [open, setOpen] = useState(false);
-  const [client, setClient] = useState<EshuApiClient | undefined>(() =>
-    hasDemoEnv ? createDemoApiClient() : undefined,
-  );
-  const {
-    activate: activateRepositoryCatalog,
-    clear: clearRepositoryCatalog,
-    replace: replaceRepositoryCatalog,
-    state: repositoryCatalog,
-  } = useRepositoryCatalogLifecycle(
-    hasDemoEnv ? readyRepositoryCatalog(demoRepositories) : loadingRepositoryCatalog,
-  );
-  const [session, setSession] = useState<BrowserSessionResponse | null>(null);
-  const [pendingSetupSession, setPendingSetupSession] = useState<BrowserSessionResponse | null>(
-    null,
-  );
-  const [drawer, setDrawer] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [verifiedOnly, setVerifiedOnly] = useState(false);
-  const showLogin = !hasDemoEnv && source.status === "needs-connection";
-  const authGateClient = useMemo(() => new EshuApiClient({ baseUrl: source.base }), [source.base]);
-  const visibleModel = verifiedOnly ? verifiedConsoleModel(model) : model;
-  const allowedNav = buildAllowedNavSet(session?.auth);
-  const searchInputRef = useRef<HTMLInputElement>(null);
-  const bootedRef = useRef(false);
-  const unreachableMessage = intl.formatMessage(shellMessageDescriptors.unreachable);
-  function activateDemo(): void {
-    saveConsoleEnvironment({ mode: "demo", apiBaseUrl: "", apiKey: "", recentApiBaseUrls: [] });
-    setClient(createDemoApiClient());
-    setModel(demoModel);
-    replaceRepositoryCatalog(readyRepositoryCatalog(demoRepositories));
-    setSource({ base: demoApiBaseUrl, key: "", mode: "demo", status: "connected", msg: "" });
-    setOpen(false);
-  }
+type ViewMode = "globe" | "graph" | "table";
+type NavWorkspace = WorkspaceId;
+type DataMode = "fixtures" | "live";
 
-  const connect = createConnect({
-    environment: env,
-    unreachableMessage,
-    setSource,
-    setModel,
-    activateModel,
-    setClient,
-    setSession,
-    setOpen,
-    clearRepositoryCatalog,
-    activateRepositoryCatalog,
-  });
-
-  function handleLoginSuccess(resp: BrowserSessionResponse): void {
-    setPendingSetupSession(null);
-    setSession(resp);
-    const base = source.base;
-    setSource((s) => ({ ...s, status: "connecting", msg: "" }));
-    setModel(emptyConsoleModel("loading"));
-    bootFromSession(base, { checkSetupState: false })
-      .then((result) => {
-        if (result !== null) {
-          setClient(result.client);
-          activateModel(result.client, result.model, result.modelPromise, result.subscribeModel);
-          activateRepositoryCatalog(result.client, result.repositoryCatalog);
-          setSession(result.session);
-          setSource({ base, key: "", mode: "private", status: "connected", msg: "" });
-        } else {
-          setModel(emptyConsoleModel("unavailable"));
-          setSource((s) => ({
-            ...s,
-            status: "error",
-            msg: intl.formatMessage(shellMessageDescriptors.sessionDataUnavailable),
-          }));
-        }
-      })
-      .catch((e: unknown) => {
-        setModel(emptyConsoleModel("unavailable"));
-        setSource((s) => ({
-          ...s,
-          status: "error",
-          msg: e instanceof Error ? e.message : unreachableMessage,
-        }));
-      });
+function readInitialDataMode(): DataMode {
+  try {
+    const raw = window.localStorage.getItem("eshu.console.environment");
+    if (!raw) return "fixtures";
+    const parsed = JSON.parse(raw) as { mode?: unknown };
+    return parsed.mode === "private" ? "live" : "fixtures";
+  } catch {
+    return "fixtures";
   }
-  function handleLogout(): void {
-    if (client === undefined) return;
-    logout(client)
-      .then(() => {
-        setSession(null);
-        setClient(undefined);
-        setModel(emptyConsoleModel());
-        clearRepositoryCatalog();
-        setSource((s) => ({ ...s, status: "needs-connection", msg: "" }));
-      })
-      .catch(() => {
-        setSource((s) => ({
-          ...s,
-          msg: intl.formatMessage(shellMessageDescriptors.logoutFailed),
-        }));
-      });
-  }
+}
 
-  const openService = (name: string): void => setDrawer(name);
-  function runSearch(rawQuery: string): void {
-    const query = rawQuery.trim();
-    if (query.length === 0) return;
-    const needle = query.toLowerCase();
-    const repositoryId = repositorySearchTarget(repositoryCatalog.repositories, needle);
-    if (repositoryId) {
-      void navigate(repositorySearchDestination(location.pathname, repositoryId));
-      return;
-    }
-    const service = visibleModel.services.find((row) =>
-      [row.name, row.id, row.repo].some((value) => value.toLowerCase().includes(needle)),
+function persistDataMode(mode: DataMode): void {
+  try {
+    const raw = window.localStorage.getItem("eshu.console.environment");
+    const existing =
+      raw && raw.trim().startsWith("{") ? (JSON.parse(raw) as Record<string, unknown>) : {};
+    window.localStorage.setItem(
+      "eshu.console.environment",
+      JSON.stringify({
+        apiBaseUrl: "/eshu-api/",
+        recentApiBaseUrls: ["/eshu-api/"],
+        ...existing,
+        mode: mode === "live" ? "private" : "demo",
+      }),
     );
-    if (service) {
-      openService(service.name);
-      return;
-    }
-    const vulnerabilityId = vulnerabilitySearchTarget(visibleModel, needle);
-    if (vulnerabilityId) {
-      void navigate(`/vulnerabilities/${encodeURIComponent(vulnerabilityId)}`);
-      return;
-    }
-    void navigate(`/explorer?q=${encodeURIComponent(query)}`);
+  } catch {
+    // Ignore storage failures in restricted contexts.
   }
+}
 
-  useEffect(() => {
-    if (hasSavedEnv && !bootedRef.current) {
-      bootedRef.current = true;
-      const base = env.apiBaseUrl;
-      // A build-time local shared key cannot always mint a tenant-bound browser
-      // session, so boot falls back to the bearer path. seedRetryKey gates that
-      // on the build-time base: a failed popover attempt persists whatever base
-      // it tried, so the saved base is operator-influenced and must not decide
-      // where the credential goes.
-      const bootSeed = seedRetryKey({ base, key: "" }, env);
-      setSource((s) => ({ ...s, status: "connecting", msg: "" }));
-      bootFromSession(base)
-        .then((result) => {
-          if (result !== null && result.needsSetupSeal && result.session !== null) {
-            setPendingSetupSession(result.session);
-            setSource((s) => ({ ...s, status: "needs-connection", msg: "" }));
-          } else if (result !== null) {
-            setClient(result.client);
-            activateModel(result.client, result.model, result.modelPromise, result.subscribeModel);
-            activateRepositoryCatalog(result.client, result.repositoryCatalog);
-            setSession(result.session);
-            setSource({ base, key: "", mode: "private", status: "connected", msg: "" });
-          } else if (bootSeed.length > 0) {
-            void connect(base, bootSeed);
-          } else {
-            setSource((s) => ({ ...s, status: "needs-connection", msg: "" }));
-          }
-        })
-        .catch(() => {
-          void connect(base, bootSeed);
-        });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+function readInitialWorkspace(): NavWorkspace {
+  if (typeof window === "undefined") return "atlas";
+  return workspaceForPathname(window.location.pathname);
+}
 
-  useEffect(() => {
-    function onKey(e: globalThis.KeyboardEvent): void {
-      if (e.key === "Escape") {
-        setOpen(false);
-        setDrawer(null);
-      }
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+const WORKSPACES: readonly {
+  readonly id: NavWorkspace;
+  readonly label: string;
+  readonly icon: React.ComponentType<{ size?: number }>;
+}[] = [
+  { id: "atlas", label: "Atlas", icon: Globe },
+  { id: "services", label: "Services", icon: Box },
+  { id: "repositories", label: "Repos", icon: FolderGit2 },
+  { id: "security", label: "Security", icon: Shield },
+  { id: "infra", label: "Infra & K8s", icon: Server },
+  { id: "system", label: "System", icon: Cpu },
+];
 
-  const pill =
-    source.status === "connected"
-      ? source.mode === "demo"
-        ? intl.formatMessage(shellMessageDescriptors.sourceDemoFixtures)
-        : intl.formatMessage(shellMessageDescriptors.sourceLive)
-      : source.status === "connecting"
-        ? intl.formatMessage(shellMessageDescriptors.sourceConnecting)
-        : source.status === "error"
-          ? intl.formatMessage(shellMessageDescriptors.sourceLiveOffline)
-          : intl.formatMessage(shellMessageDescriptors.sourceNotConnected);
-  const activeItem = activeNavItem(location.pathname);
-  const pageTitle =
-    location.pathname === "/" || activeItem === undefined
-      ? intl.formatMessage(shellMessageDescriptors.title)
-      : intl.formatMessage({ id: activeItem.messageId });
-  const backendMode =
-    source.status === "connected"
-      ? source.mode === "demo"
-        ? intl.formatMessage(shellMessageDescriptors.sourceDemoShort)
-        : intl.formatMessage(shellMessageDescriptors.sourceLiveShort)
-      : pill.toLocaleLowerCase();
+const ALL_LAYERS: readonly NodeLayer[] = ["service", "repo", "cloud", "security", "incident"];
 
-  function submitSearch(event: FormEvent<HTMLFormElement>): void {
-    event.preventDefault();
-    runSearch(searchQuery);
-  }
-
-  function submitSearchKey(event: KeyboardEvent<HTMLInputElement>): void {
-    if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
-    event.preventDefault();
-    runSearch(event.currentTarget.value);
-  }
-
-  function submitSearchButton(event: MouseEvent<HTMLButtonElement>): void {
-    event.preventDefault();
-    runSearch(searchInputRef.current?.value ?? searchQuery);
-  }
-
+function WorkspaceFallback(): React.JSX.Element {
   return (
-    <div className="shell">
-      <AppSidebar
-        allowedNav={allowedNav}
-        visibleModel={visibleModel}
-        model={model}
-        source={source}
-        backendMode={backendMode}
-      />
-      <main className="main">
-        <header className="topbar">
-          <div className="topbar-title">
-            <h1>{pageTitle}</h1>
-            <span>
-              <FormattedMessage {...shellMessageDescriptors.subtitle} />
-            </span>
-          </div>
-          <form className="searchbox" onSubmit={submitSearch}>
-            <button
-              className="search-submit"
-              type="submit"
-              aria-label={intl.formatMessage(shellMessageDescriptors.searchButton)}
-              onClick={submitSearchButton}
-            >
-              <Search aria-hidden />
-            </button>
-            <input
-              ref={searchInputRef}
-              aria-label={intl.formatMessage(shellMessageDescriptors.searchInput)}
-              placeholder={intl.formatMessage(shellMessageDescriptors.searchPlaceholder)}
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
-              onKeyDown={submitSearchKey}
-            />
-            <kbd>⌘K</kbd>
-          </form>
-          {/* aria-label="Show verified evidence only" stays aligned with the prototype shell. */}
-          <button
-            aria-label={intl.formatMessage(shellMessageDescriptors.verifiedOnlyToggle)}
-            aria-pressed={verifiedOnly}
-            className={`topbar-btn verify-btn${verifiedOnly ? " on" : ""}`}
-            title={intl.formatMessage(shellMessageDescriptors.verifiedOnlyToggle)}
-            type="button"
-            onClick={() => setVerifiedOnly((value) => !value)}
-          >
-            <ShieldCheck aria-hidden />
-          </button>
-          <ThemeToggle />
-          <span
-            className="topbar-signal"
-            title={intl.formatMessage(shellMessageDescriptors.noNotifications)}
-          >
-            <Bell aria-hidden />
-          </span>
-          {session !== null ? (
-            <button
-              className="topbar-btn"
-              type="button"
-              title={intl.formatMessage(shellMessageDescriptors.signOut)}
-              aria-label={intl.formatMessage(shellMessageDescriptors.signOut)}
-              onClick={handleLogout}
-            >
-              <FormattedMessage {...shellMessageDescriptors.signOut} />
-            </button>
-          ) : null}
-          <div className="source-wrap">
-            <button
-              className={`source-pill src-${source.status}`}
-              onClick={() => setOpen((o) => !o)}
-            >
-              <i />
-              {pill}
-            </button>
-            {open ? (
-              <SourcePopover
-                source={source}
-                onConnect={(base, key) => {
-                  void connect(base, key);
-                }}
-                onDemo={activateDemo}
-                onClose={() => setOpen(false)}
-              />
-            ) : null}
-          </div>
-        </header>
-        {source.status === "connected" && source.mode === "demo" ? (
-          <div className="prov-banner">
-            <strong>
-              <FormattedMessage {...shellMessageDescriptors.demoBannerTitle} />
-            </strong>
-            <span>
-              <FormattedMessage {...shellMessageDescriptors.demoBannerBody} />
-            </span>
-          </div>
-        ) : null}
-        {verifiedOnly ? (
-          <div className="prov-banner">
-            <ShieldCheck aria-hidden size={14} />
-            <FormattedMessage {...shellMessageDescriptors.verifiedBanner} />
-          </div>
-        ) : null}
-        {source.status === "error" ? (
-          <div className="prov-banner warn">
-            <FormattedMessage
-              {...shellMessageDescriptors.apiUnavailable}
-              values={{
-                base: <span className="mono">{source.base}</span>,
-                detail: source.msg ? ` · ${source.msg}` : "",
-              }}
-            />{" "}
-            <button className="link-btn" onClick={() => setOpen(true)}>
-              <FormattedMessage {...shellMessageDescriptors.editDataSource} />
-            </button>
-          </div>
-        ) : null}
-        {showLogin ? (
-          <AuthGate
-            client={authGateClient}
-            onSuccess={handleLoginSuccess}
-            baseUrl={source.base}
-            pendingSetupSession={pendingSetupSession}
-          />
-        ) : source.status === "connected" ? (
-          <div className="page-shell">
-            <AppRoutes
-              model={visibleModel}
-              client={client}
-              source={source}
-              repositories={repositoryCatalog.repositories}
-              repositoryCatalog={repositoryCatalog}
-              onOpenService={openService}
-              onFind={runSearch}
-              auth={session?.auth}
-            />
-          </div>
-        ) : (
-          <ConnectionState status={source.status} onConnect={() => setOpen(true)} />
-        )}
-      </main>
-      {drawer && client ? (
-        <Suspense
-          fallback={
-            <>
-              <div className="drawer-scrim" onClick={() => setDrawer(null)} />
-              <div className="drawer" role="status" aria-label={`Loading ${drawer} spotlight`}>
-                <div className="drawer-head">
-                  <div>
-                    <div className="insp-kind">Service spotlight</div>
-                    <strong style={{ fontFamily: "var(--mono)", fontSize: "1.02rem" }}>
-                      {drawer}
-                    </strong>
-                  </div>
-                  <button
-                    className="drawer-close"
-                    onClick={() => setDrawer(null)}
-                    aria-label="Close"
-                  >
-                    ✕
-                  </button>
-                </div>
-                <div className="drawer-body">
-                  <p className="empty">Loading…</p>
-                </div>
-              </div>
-            </>
-          }
-        >
-          <ServiceDrawer
-            key={drawer}
-            name={drawer}
-            model={visibleModel}
-            client={client}
-            onClose={() => setDrawer(null)}
-          />
-        </Suspense>
-      ) : null}
+    <div className="workspace-scroll" style={{ color: "var(--text-muted)", fontSize: 13 }}>
+      Loading workspace…
     </div>
   );
 }
 
-function activeNavItem(pathname: string): NavItem | undefined {
-  return NAV_ITEMS.find((item) => pathname === item.to || pathname.startsWith(`${item.to}/`));
-}
+export function App(): React.JSX.Element {
+  const [dataMode, setDataModeState] = useState<DataMode>(readInitialDataMode);
+  const dataModeRef = useRef<DataMode>(dataMode);
+  dataModeRef.current = dataMode;
 
-function verifiedConsoleModel(model: ConsoleModel): ConsoleModel {
-  const nodes = model.graph.nodes.filter((node) => node.truth !== "inferred");
-  const nodeIds = new Set(nodes.map((node) => node.id));
-  return {
-    ...model,
-    services: model.services.filter((service) => service.truth !== "fallback"),
-    findings: model.findings.filter((finding) => finding.truth !== "fallback"),
-    graph: {
-      nodes,
-      edges: model.graph.edges.filter((edge) => nodeIds.has(edge.s) && nodeIds.has(edge.t)),
-    },
+  const setDataMode = (next: DataMode | ((prev: DataMode) => DataMode)) => {
+    setDataModeState((prev) => {
+      const resolved = typeof next === "function" ? next(prev) : next;
+      dataModeRef.current = resolved;
+      persistDataMode(resolved);
+      return resolved;
+    });
   };
-}
+  const [sessionState, setSessionState] = useState<BrowserSessionState | null>(null);
+  const [liveOverview, setLiveOverview] = useState<LiveOverviewState | null>(null);
+  const [workspace, setWorkspaceState] = useState<NavWorkspace>(readInitialWorkspace);
+  const [viewMode, setViewMode] = useState<ViewMode>("globe");
+  const [selectedId, setSelectedId] = useState<string>("svc:checkout-api");
+  const [selectedServiceId, setSelectedServiceId] = useState<string>(SERVICE_STORIES[0].serviceId);
+  const [securityInitialTab, setSecurityInitialTab] = useState<string>("command");
+  const [securityInitialCve, setSecurityInitialCve] = useState<string>("CVE-2026-00101");
+  const [probingSession, setProbingSession] = useState(() => readInitialDataMode() === "live");
+  const [activeLayers, setActiveLayers] = useState<Set<NodeLayer>>(() => new Set(ALL_LAYERS));
+  const [autoRotate, setAutoRotate] = useState(true);
+  const [zoom, setZoom] = useState(1.0);
+  const [cmdOpen, setCmdOpen] = useState(false);
 
-function vulnerabilitySearchTarget(model: ConsoleModel, needle: string): string | null {
-  const exactVulnerability = model.vulnerabilities.find((row) => row.id.toLowerCase() === needle);
-  if (exactVulnerability) return exactVulnerability.id;
-  const exactAdvisory = model.advisories.find((row) =>
-    [row.id, row.cveId, row.ghsaId].some((value) => value.toLowerCase() === needle),
-  );
-  if (exactAdvisory) return exactAdvisory.cveId || exactAdvisory.ghsaId || exactAdvisory.id;
-  return null;
-}
+  const shortcutHint = useShortcutHint("mod+k");
 
-function repositorySearchTarget(
-  repositories: readonly RepoListItem[],
-  needle: string,
-): string | null {
-  const exactRepository = repositories.find((row) =>
-    [row.id, row.name, row.repoSlug].some((value) => value.toLowerCase() === needle),
+  const setWorkspace = (next: NavWorkspace) => {
+    setWorkspaceState(next);
+    if (typeof window !== "undefined") {
+      const targetPath = APP_ROUTE_PATHS[next];
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState(null, "", targetPath);
+      }
+    }
+  };
+
+  useEffect(() => {
+    const onPopState = () => {
+      setWorkspaceState(workspaceForPathname(window.location.pathname));
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  const refreshLiveSession = async () => {
+    if (dataModeRef.current !== "live") return;
+    setProbingSession(true);
+    const state = await probeBrowserSession();
+    if (dataModeRef.current !== "live") return;
+    setSessionState(state);
+    if (state.authenticated) {
+      const ov = await fetchLiveOverview();
+      if (dataModeRef.current !== "live") return;
+      setLiveOverview(ov.status === "ready" && ov.data ? ov.data : null);
+    } else {
+      setLiveOverview(null);
+    }
+    setProbingSession(false);
+  };
+
+  useEffect(() => {
+    if (dataMode !== "live") {
+      setSessionState(null);
+      setLiveOverview(null);
+      setProbingSession(false);
+      return;
+    }
+    let cancelled = false;
+    setProbingSession(true);
+    void probeBrowserSession().then(async (state) => {
+      if (cancelled) return;
+      setSessionState(state);
+      if (state.authenticated) {
+        const ov = await fetchLiveOverview();
+        if (!cancelled) {
+          setLiveOverview(ov.status === "ready" && ov.data ? ov.data : null);
+        }
+      } else {
+        setLiveOverview(null);
+      }
+      if (!cancelled) setProbingSession(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [dataMode]);
+
+  const selectedNode = useMemo(
+    () => GRAPH_NODES.find((n) => n.id === selectedId) ?? GRAPH_NODES[0],
+    [selectedId],
   );
-  return exactRepository?.id ?? null;
+
+  const visibleNodes = useMemo(
+    () => GRAPH_NODES.filter((n) => activeLayers.has(n.layer)),
+    [activeLayers],
+  );
+
+  if (dataMode === "live" && (probingSession || sessionState === null)) {
+    return (
+      <main
+        className="page-shell"
+        data-page-loading="true"
+        style={{
+          width: "100vw",
+          height: "100vh",
+          background: "#09090b",
+          color: "var(--text-muted)",
+          display: "grid",
+          placeItems: "center",
+          fontSize: 13,
+        }}
+      >
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
+          <span className="source-pill src-connecting">Connecting to /eshu-api…</span>
+          <span>Checking live /eshu-api browser session…</span>
+        </div>
+      </main>
+    );
+  }
+
+  if (dataMode === "live" && sessionState && !sessionState.authenticated) {
+    return (
+      <SignInShell
+        providers={sessionState.providers}
+        apiReachable={sessionState.apiReachable}
+        latencyMs={sessionState.latencyMs}
+        onAuthenticated={() => {
+          void refreshLiveSession();
+        }}
+        onSwitchToFixtures={() => setDataMode("fixtures")}
+      />
+    );
+  }
+
+  const toggleLayer = (layer: NodeLayer, pressed: boolean) => {
+    setActiveLayers((prev) => {
+      const next = new Set(prev);
+      if (pressed) next.add(layer);
+      else if (next.size > 1) next.delete(layer);
+      return next;
+    });
+  };
+
+  const handleFocusGraph = (node: GraphNode) => {
+    setSelectedId(node.id);
+    setWorkspace("atlas");
+    setViewMode("graph");
+  };
+
+  const openServiceStory = (serviceId: string) => {
+    setSelectedServiceId(serviceId);
+    setWorkspace("services");
+  };
+
+  const openSecurity = (cveId?: string) => {
+    if (cveId) {
+      setSecurityInitialCve(cveId);
+      setSecurityInitialTab("correlation");
+    } else {
+      setSecurityInitialTab("command");
+    }
+    setWorkspace("security");
+  };
+
+  const activeServiceName =
+    SERVICE_STORIES.find((s) => s.serviceId === selectedServiceId)?.name ?? SERVICE_STORIES[0].name;
+
+  const isSpatialAtlas = workspace === "atlas";
+  const isLive = dataMode === "live";
+  const workloadsCount = isLive ? (liveOverview?.workloads ?? null) : FLEET_TRUTH.workloads;
+  const instancesCount = isLive ? (liveOverview?.instances ?? null) : FLEET_TRUTH.instances;
+  const reposCount = isLive ? (liveOverview?.repositories ?? null) : FLEET_TRUTH.repositories;
+  const activeTruthLevel = isLive
+    ? (liveOverview?.truth?.level ?? "partial")
+    : FLEET_TRUTH.truthLevel;
+
+  return (
+    <div className={`app-shell ${isSpatialAtlas ? "" : "wide-workspace"}`}>
+      {/* Top Bar */}
+      <header className="topbar">
+        <div className="brand">
+          <div className="brand-mark">
+            <Network size={15} />
+          </div>
+          <div>
+            <div className="brand-title">Eshu Console</div>
+            <div className="breadcrumb">
+              <span>{WORKSPACES.find((w) => w.id === workspace)?.label}</span>
+              <span>/</span>
+              <span className="active mono">
+                {workspace === "atlas"
+                  ? selectedNode.name
+                  : workspace === "services"
+                    ? activeServiceName
+                    : workspace === "security"
+                      ? securityInitialTab === "correlation"
+                        ? securityInitialCve
+                        : "Command & Query"
+                      : workspace === "repositories"
+                        ? isLive
+                          ? "Repositories (Demo Fixtures)"
+                          : `${reposCount ?? "—"} Indexed Repos`
+                        : workspace === "infra"
+                          ? isLive
+                            ? "Infra & K8s (Demo Fixtures)"
+                            : "18,420 K8s · 840 OCI"
+                          : "Pipeline & On-Call"}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          className="cmd-trigger"
+          onClick={() => setCmdOpen(true)}
+          aria-keyshortcuts={shortcutHint.ariaKeyshortcuts}
+        >
+          <span className="cmd-trigger-left">
+            <Search size={13} />
+            <span>Search services, repos, CVEs, K8s clusters…</span>
+          </span>
+          <span className="kbd">{shortcutHint.text}</span>
+        </button>
+
+        <div className="topbar-right">
+          {isSpatialAtlas ? (
+            <SegmentedControl<ViewMode>
+              value={viewMode}
+              onValueChange={(v) => {
+                if (v) setViewMode(v);
+              }}
+              className="seg-root"
+              aria-label="Graph view mode"
+            >
+              <SegmentedControlIndicator className="seg-indicator" />
+              <SegmentedControlItem value="globe" className="seg-item">
+                <Globe size={13} /> 3D Globe
+              </SegmentedControlItem>
+              <SegmentedControlItem value="graph" className="seg-item">
+                <Network size={13} /> Blast Graph
+              </SegmentedControlItem>
+              <SegmentedControlItem value="table" className="seg-item">
+                <Table2 size={13} /> Table
+              </SegmentedControlItem>
+            </SegmentedControl>
+          ) : (
+            <button
+              type="button"
+              className="icon-btn primary"
+              onClick={() => {
+                setWorkspace("atlas");
+                setViewMode("globe");
+              }}
+            >
+              <Globe size={13} /> 3D Globe
+            </button>
+          )}
+
+          <button
+            type="button"
+            className={`icon-btn ${dataMode === "live" ? "primary" : ""}`}
+            onClick={() => setDataMode((m) => (m === "fixtures" ? "live" : "fixtures"))}
+            title="Switch between Live /eshu-api session and Real-Shape Fixtures"
+          >
+            {dataMode === "live" ? <Radio size={13} /> : <Database size={13} />}
+            {dataMode === "live" ? "Live API" : "Fixtures"}
+          </button>
+
+          <div
+            className={`truth-pill source-pill src-connected ${activeTruthLevel === "exact" ? "" : "partial"}`}
+            title="Single-source-of-truth envelope"
+          >
+            <span className="dot" />
+            <span>
+              {isLive ? "Live · " : "Fixtures · "}Truth: {activeTruthLevel} ·{" "}
+              {workloadsCount ?? "—"} workloads · {instancesCount ?? "—"} instances
+            </span>
+          </div>
+        </div>
+      </header>
+
+      {/* Consolidated 6-Workspace Rail */}
+      <nav className="rail" aria-label="Primary workspaces">
+        {WORKSPACES.map((ws) => {
+          const Icon = ws.icon;
+          const isActive = workspace === ws.id;
+          return (
+            <button
+              key={ws.id}
+              type="button"
+              className={`rail-btn ${isActive ? "active" : ""}`}
+              onClick={() => setWorkspace(ws.id)}
+              aria-current={isActive ? "page" : undefined}
+            >
+              <Icon size={17} />
+              <span>{ws.label}</span>
+            </button>
+          );
+        })}
+        <div className="rail-spacer" />
+        <div className="rail-badge" title="Powered by @ui-sdk/react">
+          ui-sdk
+        </div>
+      </nav>
+
+      {/* Active Workspace */}
+      {isSpatialAtlas ? (
+        <>
+          <main className="stage page-shell">
+            <h1 className="sr-only">Eshu Knowledge Atlas</h1>
+            <div className="stage-top-strip">
+              <div className="kpi-strip">
+                <div className="kpi-chip">
+                  <strong>{reposCount ?? "—"}</strong>
+                  <span>repos</span>
+                </div>
+                <div className="kpi-chip">
+                  <strong>{workloadsCount ?? "—"}</strong>
+                  <span>workloads</span>
+                </div>
+                {!isLive ? (
+                  <>
+                    <div className="kpi-chip">
+                      <strong>{(FLEET_TRUTH.graphNodes / 1000).toFixed(1)}k</strong>
+                      <span>nodes</span>
+                    </div>
+                    <div className="kpi-chip">
+                      <strong>{(FLEET_TRUTH.relationships / 1_000_000).toFixed(2)}M</strong>
+                      <span>edges</span>
+                    </div>
+                    <div className="kpi-chip">
+                      <strong style={{ color: "var(--rose)" }}>
+                        {FLEET_TRUTH.affectedPackageFindings.toLocaleString()}
+                      </strong>
+                      <span>affected code CVEs</span>
+                    </div>
+                  </>
+                ) : (
+                  <div className="kpi-chip">
+                    <strong style={{ color: "var(--amber)" }}>Live Overview</strong>
+                    <span>canvas showing demo graph topology</span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {viewMode === "globe" ? (
+              <KnowledgeGlobe
+                nodes={GRAPH_NODES}
+                edges={GRAPH_EDGES}
+                activeLayers={activeLayers}
+                selectedId={selectedNode.id}
+                autoRotate={autoRotate}
+                zoom={zoom}
+                onSelect={(n) => setSelectedId(n.id)}
+                onFocusGraph={handleFocusGraph}
+                onZoomChange={setZoom}
+              />
+            ) : viewMode === "graph" ? (
+              <ServiceBlastGraph
+                focusNode={selectedNode}
+                nodes={GRAPH_NODES}
+                edges={GRAPH_EDGES}
+                onSelectNode={(n) => setSelectedId(n.id)}
+              />
+            ) : (
+              <div className="table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Entity</th>
+                      <th>Layer</th>
+                      <th>Domain</th>
+                      <th>Region</th>
+                      <th>Owner</th>
+                      <th>Truth</th>
+                      <th>Proven CVEs</th>
+                      <th>Latency</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visibleNodes.map((n) => (
+                      <tr
+                        key={n.id}
+                        tabIndex={0}
+                        className={n.id === selectedNode.id ? "selected" : undefined}
+                        onClick={() => setSelectedId(n.id)}
+                        onDoubleClick={() => handleFocusGraph(n)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setSelectedId(n.id);
+                          }
+                        }}
+                      >
+                        <td style={{ color: "var(--text)", fontWeight: 500 }}>
+                          <span
+                            className="layer-dot"
+                            style={{
+                              display: "inline-block",
+                              marginRight: 8,
+                              background: LAYER_COLORS[n.layer],
+                            }}
+                          />
+                          {n.name}
+                        </td>
+                        <td className="mono">{n.kind}</td>
+                        <td>{n.domain}</td>
+                        <td className="mono">{n.region}</td>
+                        <td className="mono">{n.owner}</td>
+                        <td>
+                          <span
+                            className={`pill ${n.truthLevel === "exact" ? "proven" : "not-observed"}`}
+                          >
+                            {n.truthLevel}
+                          </span>
+                        </td>
+                        <td
+                          className="mono"
+                          style={{ color: n.provenCves > 0 ? "var(--rose)" : "var(--emerald)" }}
+                        >
+                          {n.provenCves}
+                        </td>
+                        <td className="mono">{n.latencyMs}ms</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            <div className="stage-bottom-bar">
+              <div className="floating-group" role="group" aria-label="Graph layer filters">
+                {ALL_LAYERS.map((layer) => (
+                  <Toggle
+                    key={layer}
+                    pressed={activeLayers.has(layer)}
+                    onPressedChange={(pressed) => toggleLayer(layer, pressed)}
+                    className="layer-toggle"
+                  >
+                    <span className="layer-dot" style={{ background: LAYER_COLORS[layer] }} />
+                    {LAYER_LABELS[layer]}
+                  </Toggle>
+                ))}
+              </div>
+
+              <div className="floating-group">
+                {viewMode === "globe" ? (
+                  <>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      onClick={() => setAutoRotate((v) => !v)}
+                    >
+                      {autoRotate ? <Pause size={13} /> : <Play size={13} />}
+                      {autoRotate ? "Orbiting" : "Paused"}
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      onClick={() => setZoom((z) => Math.max(0.7, Number((z - 0.15).toFixed(2))))}
+                      aria-label="Zoom out"
+                    >
+                      <ZoomOut size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      onClick={() => setZoom((z) => Math.min(1.65, Number((z + 0.15).toFixed(2))))}
+                      aria-label="Zoom in"
+                    >
+                      <ZoomIn size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn primary"
+                      onClick={() => handleFocusGraph(selectedNode)}
+                    >
+                      Focus {selectedNode.name}
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="icon-btn primary"
+                    onClick={() => setViewMode("globe")}
+                  >
+                    <ArrowLeft size={13} /> Back to 3D Globe
+                  </button>
+                )}
+              </div>
+            </div>
+          </main>
+
+          <InspectorDrawer
+            node={selectedNode}
+            nodes={GRAPH_NODES}
+            edges={GRAPH_EDGES}
+            viewMode={viewMode}
+            onFocusGraph={handleFocusGraph}
+            onSelectNode={(n) => setSelectedId(n.id)}
+          />
+        </>
+      ) : (
+        <main
+          className="page-shell"
+          style={{
+            gridRow: 2,
+            gridColumn: 2,
+            display: "flex",
+            flexDirection: "column",
+            minHeight: 0,
+            overflow: "hidden",
+          }}
+        >
+          {isLive ? (
+            <div
+              role="status"
+              style={{
+                padding: "8px 22px",
+                borderBottom: "1px solid rgba(251, 191, 36, 0.35)",
+                background: "rgba(251, 191, 36, 0.08)",
+                color: "#fde68a",
+                fontSize: 12,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 12,
+              }}
+            >
+              <span>
+                Live session connected (overview counters live). This workspace body currently
+                displays synthetic demo fixtures until per-pane live loaders are wired.
+              </span>
+              <button type="button" className="icon-btn" onClick={() => setDataMode("fixtures")}>
+                Switch to Fixtures
+              </button>
+            </div>
+          ) : null}
+          <Suspense fallback={<WorkspaceFallback />}>
+            {workspace === "services" ? (
+              <ServiceStoryWorkspace
+                selectedServiceId={selectedServiceId}
+                onSelectServiceId={setSelectedServiceId}
+                onOpenSecurity={openSecurity}
+                onOpenAtlasGraph={() => {
+                  setWorkspace("atlas");
+                  setViewMode("graph");
+                }}
+              />
+            ) : workspace === "repositories" ? (
+              <RepositoriesWorkspace
+                onOpenServiceStory={openServiceStory}
+                onOpenBlastGraph={() => {
+                  setWorkspace("atlas");
+                  setViewMode("graph");
+                }}
+              />
+            ) : workspace === "security" ? (
+              <SecurityWorkspace
+                key={`${securityInitialTab}:${securityInitialCve}`}
+                initialTab={securityInitialTab}
+                initialCveId={securityInitialCve}
+                onOpenServiceStory={openServiceStory}
+              />
+            ) : workspace === "infra" ? (
+              <InfraK8sWorkspace
+                onOpenGlobe={() => {
+                  setWorkspace("atlas");
+                  setViewMode("globe");
+                }}
+                onOpenSecurity={() => openSecurity("CVE-2026-00101")}
+                onOpenServiceStory={openServiceStory}
+              />
+            ) : (
+              <SystemWorkspace />
+            )}
+          </Suspense>
+        </main>
+      )}
+
+      {/* ⌘K Command Palette */}
+      <CommandPalette
+        open={cmdOpen}
+        onOpenChange={setCmdOpen}
+        nodes={GRAPH_NODES}
+        onJump={(n) => {
+          setSelectedId(n.id);
+          setActiveLayers((prev) => new Set([...prev, n.layer]));
+          setWorkspace("atlas");
+        }}
+      />
+    </div>
+  );
 }
