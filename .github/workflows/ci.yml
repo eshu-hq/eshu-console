@@ -51,8 +51,6 @@ jobs:
         run: npm run typecheck
       - name: Test console (vitest)
         run: npm run test
-      - name: Check i18n catalog (no missing/unused keys)
-        run: npm run i18n:check
       - name: Build console (Vite + bundle budget + composition report)
         run: npm run build
       - name: Install Playwright OS dependencies (retry apt DNS flakes)

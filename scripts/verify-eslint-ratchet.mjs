@@ -81,7 +81,11 @@ function isConsolePageOrAdminSource(relPath) {
   if (/\.test\.(ts|tsx|js|jsx|mjs|cjs)$/.test(relPath)) {
     return false;
   }
-  return relPath.startsWith("src/pages/") || relPath.startsWith("src/admin/");
+  return (
+    relPath.startsWith("src/pages/") ||
+    relPath.startsWith("src/features/") ||
+    relPath.startsWith("src/admin/")
+  );
 }
 
 function visitAst(node, onCall) {

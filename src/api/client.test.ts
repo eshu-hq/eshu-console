@@ -1,433 +1,350 @@
-import { expect, it, vi } from "vitest";
+// SPDX-License-Identifier: MIT
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { EshuApiClient, EshuApiHttpError } from "./client";
-import { inspectionRequest } from "../test/inspectionRequest";
+import { EshuApiClient, readCsrfCookie } from "./client";
+import {
+  normalizeServiceStory,
+  probeBrowserSession,
+  sanitizeLoginUrl,
+  signInLocal,
+} from "./liveAdapters";
 
-describe("EshuApiClient", () => {
-  it("requests canonical envelope responses from the configured base URL", async () => {
-    const calls: Request[] = [];
-    const inits: (RequestInit | undefined)[] = [];
-    const fetcher = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-      const request = inspectionRequest(input, init);
-      calls.push(request);
-      inits.push(init);
-      return Response.json({
-        data: { status: "ok" },
-        error: null,
-        truth: {
-          capability: "runtime.status",
-          freshness: { state: "fresh" },
-          level: "exact",
-          profile: "local_full_stack",
-        },
-      });
-    };
-
-    const client = new EshuApiClient({
-      baseUrl: "http://localhost:8080/",
-      fetcher,
-    });
-
-    await client.get<{ readonly status: string }>("/api/v0/index-status");
-
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.url).toBe("http://localhost:8080/api/v0/index-status");
-    expect(calls[0]?.headers.get("Accept")).toBe("application/eshu.envelope+json");
-    expect(inits[0]?.credentials).toBe("same-origin");
+describe("readCsrfCookie", () => {
+  it("prefers __Host-eshu_csrf over eshu_csrf and ignores malformed sibling % cookies", () => {
+    const header = "bad=%E0%A4%A; eshu_csrf=fallback-token; __Host-eshu_csrf=secure%2Btoken";
+    expect(readCsrfCookie(header)).toBe("secure+token");
   });
 
-  it("supports same-origin proxy base URLs for the local console", async () => {
-    const calls: Request[] = [];
-    const fetcher = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-      const request = inspectionRequest(input, init);
-      calls.push(request);
-      return Response.json({
-        count: 1,
-        repositories: [{ id: "repository:r_1", name: "platform-tools" }],
-      });
-    };
-
-    const client = new EshuApiClient({
-      baseUrl: "/eshu-api/",
-      fetcher,
-    });
-
-    const payload = await client.getJson<{
-      readonly count: number;
-      readonly repositories: readonly { readonly name: string }[];
-    }>("/api/v0/repositories");
-
-    expect(calls[0]?.url).toBe("http://localhost:5174/eshu-api/api/v0/repositories");
-    expect(payload.repositories[0]?.name).toBe("platform-tools");
+  it("falls back to eshu_csrf when __Host-eshu_csrf is absent", () => {
+    const header = "broken=100%; eshu_csrf=local-token";
+    expect(readCsrfCookie(header)).toBe("local-token");
   });
+});
 
-  it("sends a bearer token when the local API requires auth", async () => {
-    const calls: Request[] = [];
-    const inits: (RequestInit | undefined)[] = [];
-    const fetcher = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-      const request = inspectionRequest(input, init);
-      calls.push(request);
-      inits.push(init);
-      return Response.json({ status: "healthy" });
-    };
-
-    const client = new EshuApiClient({
-      apiKey: "local-compose-token",
-      baseUrl: "/eshu-api/",
-      fetcher,
-    });
-
-    await client.getJson("/api/v0/index-status");
-
-    expect(calls[0]?.headers.get("Authorization")).toBe("Bearer local-compose-token");
-    expect(inits[0]?.credentials).toBe("same-origin");
-  });
-
-  it("adds a CSRF header for unsafe cookie-session requests", async () => {
-    const cookieSpy = vi
-      .spyOn(document, "cookie", "get")
-      .mockReturnValue("__Host-eshu_csrf=csrf-secret");
-    const calls: Request[] = [];
-    const fetcher = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-      const request = inspectionRequest(input, init);
-      calls.push(request);
-      return Response.json({
-        data: { status: "ok" },
-        error: null,
-        truth: null,
-      });
-    };
-
-    try {
-      const client = new EshuApiClient({
-        baseUrl: "/eshu-api/",
-        fetcher,
-      });
-
-      await client.post("/api/v0/auth/browser-session/context", {
-        tenant_id: "tenant_a",
-        workspace_id: "workspace_a",
-      });
-
-      expect(calls[0]?.headers.get("X-Eshu-CSRF")).toBe("csrf-secret");
-      expect(calls[0]?.headers.has("Authorization")).toBe(false);
-    } finally {
-      cookieSpy.mockRestore();
-    }
-  });
-
-  // #4964 follow-up: under ESHU_AUTH_COOKIE_SECURE=auto's plain-HTTP loopback
-  // relaxation, the backend cannot use the __Host- cookie name (RFC 6265bis
-  // requires Secure for it) and issues the bare "eshu_csrf" name instead. The
-  // client must fall back to that name or CSRF headers silently stop being
-  // attached and every unsafe request 403s under local dev without TLS.
-  it("falls back to the bare eshu_csrf cookie name when __Host-eshu_csrf is absent", async () => {
-    const cookieSpy = vi.spyOn(document, "cookie", "get").mockReturnValue("eshu_csrf=csrf-secret");
-    const calls: Request[] = [];
-    const fetcher = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-      const request = inspectionRequest(input, init);
-      calls.push(request);
-      return Response.json({
-        data: { status: "ok" },
-        error: null,
-        truth: null,
-      });
-    };
-
-    try {
-      const client = new EshuApiClient({
-        baseUrl: "/eshu-api/",
-        fetcher,
-      });
-
-      await client.post("/api/v0/auth/browser-session/context", {
-        tenant_id: "tenant_a",
-        workspace_id: "workspace_a",
-      });
-
-      expect(calls[0]?.headers.get("X-Eshu-CSRF")).toBe("csrf-secret");
-    } finally {
-      cookieSpy.mockRestore();
-    }
-  });
-
-  it("does not add CSRF to explicit bearer-token requests", async () => {
-    const cookieSpy = vi
-      .spyOn(document, "cookie", "get")
-      .mockReturnValue("__Host-eshu_csrf=csrf-secret");
-    const calls: Request[] = [];
-    const fetcher = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-      const request = inspectionRequest(input, init);
-      calls.push(request);
-      return Response.json({ status: "healthy" });
-    };
-
-    try {
-      const client = new EshuApiClient({
-        apiKey: "local-compose-token",
-        baseUrl: "/eshu-api/",
-        fetcher,
-      });
-
-      await client.postJson("/api/v0/code/dead-code", { limit: 1 });
-
-      expect(calls[0]?.headers.get("Authorization")).toBe("Bearer local-compose-token");
-      expect(calls[0]?.headers.has("X-Eshu-CSRF")).toBe(false);
-    } finally {
-      cookieSpy.mockRestore();
-    }
-  });
-
-  it("creates a browser session from an explicit bearer token", async () => {
-    const calls: Request[] = [];
-    const fetcher = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-      const request = inspectionRequest(input, init);
-      calls.push(request);
-      return Response.json(
-        {
-          auth: { mode: "browser_session", all_scopes: false },
-          csrf_token: "csrf-secret",
-        },
-        { status: 201 },
-      );
-    };
-
-    const client = new EshuApiClient({
-      apiKey: "scoped-login-token",
-      baseUrl: "/eshu-api/",
-      fetcher,
-    });
-
-    const session = await client.createBrowserSession();
-
-    expect(session.csrf_token).toBe("csrf-secret");
-    expect(calls[0]?.url).toBe("http://localhost:5174/eshu-api/api/v0/auth/browser-session");
-    expect(calls[0]?.method).toBe("POST");
-    expect(calls[0]?.headers.get("Authorization")).toBe("Bearer scoped-login-token");
-    expect(calls[0]?.headers.has("X-Eshu-CSRF")).toBe(false);
-  });
-
-  it("revokes and switches browser sessions with CSRF proof", async () => {
-    const cookieSpy = vi
-      .spyOn(document, "cookie", "get")
-      .mockReturnValue("__Host-eshu_csrf=csrf-secret");
-    const calls: Request[] = [];
-    const fetcher = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-      const request = inspectionRequest(input, init);
-      calls.push(request);
-      if (request.method === "DELETE") {
-        return new Response(null, { status: 204 });
-      }
-      return Response.json({
-        auth: {
-          mode: "browser_session",
-          tenant_id: "tenant_b",
-          workspace_id: "workspace_b",
-          all_scopes: true,
-        },
-      });
-    };
-
-    try {
-      const client = new EshuApiClient({
-        baseUrl: "/eshu-api/",
-        fetcher,
-      });
-
-      await client.logoutBrowserSession();
-      const switched = await client.switchBrowserSessionContext("tenant_b", "workspace_b");
-
-      expect(calls[0]?.method).toBe("DELETE");
-      expect(calls[0]?.headers.get("X-Eshu-CSRF")).toBe("csrf-secret");
-      expect(calls[1]?.method).toBe("PATCH");
-      expect(calls[1]?.headers.get("X-Eshu-CSRF")).toBe("csrf-secret");
-      expect(switched.auth.workspace_id).toBe("workspace_b");
-    } finally {
-      cookieSpy.mockRestore();
-    }
-  });
-
-  it("omits authorization when no token is configured", async () => {
-    const calls: Request[] = [];
-    const fetcher = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-      const request = inspectionRequest(input, init);
-      calls.push(request);
-      return Response.json({ status: "healthy" });
-    };
-
-    const client = new EshuApiClient({
-      apiKey: " ",
-      baseUrl: "/eshu-api/",
-      fetcher,
-    });
-
-    await client.getJson("/api/v0/index-status");
-
-    expect(calls[0]?.headers.has("Authorization")).toBe(false);
-  });
-
-  it("attaches an abort signal to every request so a hung endpoint cannot block forever", async () => {
-    const inits: (RequestInit | undefined)[] = [];
-    const fetcher = async (_input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-      inits.push(init);
-      return Response.json({ status: "healthy" });
-    };
-
-    const client = new EshuApiClient({ baseUrl: "/eshu-api/", fetcher });
-
-    await client.getJson("/api/v0/index-status");
-    await client.get("/api/v0/index-status");
-    await client.post("/api/v0/code/dead-code", { limit: 1 });
-    await client.postJson("/api/v0/code/dead-code", { limit: 1 });
-
-    expect(inits).toHaveLength(4);
-    for (const init of inits) {
-      expect(init?.signal).toBeInstanceOf(AbortSignal);
-    }
-  });
-
-  it("combines a caller abort signal with postJson requests", async () => {
-    const requestSignals: AbortSignal[] = [];
-    const fetcher = async (_input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-      if (init?.signal instanceof AbortSignal) requestSignals.push(init.signal);
-      return Response.json({ status: "healthy" });
-    };
-    const controller = new AbortController();
-    controller.abort(new DOMException("selection changed", "AbortError"));
-    const client = new EshuApiClient({ baseUrl: "/eshu-api/", fetcher });
-
-    await client.postJson(
-      "/api/v0/entities/resolve",
-      { name: "checkout" },
-      {
-        signal: controller.signal,
-      },
+describe("sanitizeLoginUrl", () => {
+  it("allows same-origin /eshu-api/api/v0/auth paths and rewrites /api/v0/auth paths", () => {
+    expect(sanitizeLoginUrl("/eshu-api/api/v0/auth/oidc/login", "oidc")).toBe(
+      "/eshu-api/api/v0/auth/oidc/login",
     );
-
-    expect(requestSignals).toHaveLength(1);
-    expect(requestSignals[0]?.aborted).toBe(true);
+    expect(sanitizeLoginUrl("/api/v0/auth/github/login?provider_config_id=gh-1", "github")).toBe(
+      "/eshu-api/api/v0/auth/github/login?provider_config_id=gh-1",
+    );
+    expect(sanitizeLoginUrl("/eshu-api/api/v0/auth/oidc/login#frag", "oidc")).toBe(
+      "/eshu-api/api/v0/auth/oidc/login",
+    );
   });
 
-  it("propagates the abort error when a request exceeds the configured timeout", async () => {
-    const fetcher = (_input: RequestInfo | URL, init?: RequestInit): Promise<Response> =>
-      new Promise((_resolve, reject) => {
-        init?.signal?.addEventListener("abort", () => {
-          // Normalize the abort reason to a real Error — AbortSignal.reason
-          // is typed `any` by the DOM lib, so narrow through `unknown` to
-          // keep the unsafe-* rules quiet and the rejection type checked.
-          const reason: unknown = init.signal?.reason;
-          reject(reason instanceof Error ? reason : new DOMException("aborted", "AbortError"));
-        });
-      });
-
-    const client = new EshuApiClient({ baseUrl: "/eshu-api/", fetcher, timeoutMs: 5 });
-
-    await expect(client.getJson("/api/v0/index-status")).rejects.toThrowError();
+  it("builds canonical SAML and OIDC/GitHub provider URLs when raw URL is missing or invalid", () => {
+    expect(sanitizeLoginUrl(undefined, "saml", "okta-prod")).toBe(
+      "/eshu-api/api/v0/auth/saml/providers/okta-prod/login",
+    );
+    expect(sanitizeLoginUrl(undefined, "oidc", "corp-oidc")).toBe(
+      "/eshu-api/api/v0/auth/oidc/login?provider_config_id=corp-oidc",
+    );
   });
 
-  it("combines a caller abort signal with the per-request timeout", async () => {
-    const inits: RequestInit[] = [];
-    const fetcher = (_input: RequestInfo | URL, init?: RequestInit): Promise<Response> =>
-      new Promise((_resolve, reject) => {
-        if (init) inits.push(init);
-        init?.signal?.addEventListener(
-          "abort",
-          () => {
-            const reason: unknown = init.signal?.reason;
-            reject(reason instanceof Error ? reason : new DOMException("aborted", "AbortError"));
-          },
-          { once: true },
-        );
-      });
-    const client = new EshuApiClient({ baseUrl: "/eshu-api/", fetcher, timeoutMs: 15_000 });
-    const controller = new AbortController();
+  it("rejects javascript:, data:, protocol-relative //, traversal .., backslashes, and external URLs", () => {
+    expect(sanitizeLoginUrl("javascript:alert(1)", "oidc")).toBe(
+      "/eshu-api/api/v0/auth/oidc/login",
+    );
+    expect(sanitizeLoginUrl("data:text/html,<script>", "oidc")).toBe(
+      "/eshu-api/api/v0/auth/oidc/login",
+    );
+    expect(sanitizeLoginUrl("//evil.example/steal", "github")).toBe(
+      "/eshu-api/api/v0/auth/github/login",
+    );
+    expect(sanitizeLoginUrl("https://evil.example/phish", "saml", "idp-1")).toBe(
+      "/eshu-api/api/v0/auth/saml/providers/idp-1/login",
+    );
+    expect(sanitizeLoginUrl("/eshu-api/api/v0/auth/../../../../evil", "oidc", "p1")).toBe(
+      "/eshu-api/api/v0/auth/oidc/login?provider_config_id=p1",
+    );
+    expect(sanitizeLoginUrl("/eshu-api/api/v0/auth/\\evil.example", "github", "g1")).toBe(
+      "/eshu-api/api/v0/auth/github/login?provider_config_id=g1",
+    );
+  });
+});
 
-    const request = client.get("/api/v0/freshness/generations", {
-      signal: controller.signal,
+describe("signInLocal and probeBrowserSession OpenAPI contracts", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("sends exact LocalIdentityLoginRequest keys (login_id + password, no extra keys)", async () => {
+    let capturedBody = "";
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      capturedBody = typeof init?.body === "string" ? init.body : "";
+      return new Response(JSON.stringify({ status: "authenticated" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
     });
-    controller.abort(new DOMException("page unmounted", "AbortError"));
+    vi.stubGlobal("fetch", fetchMock);
 
-    await expect(request).rejects.toMatchObject({ name: "AbortError" });
-    expect(inits[0]?.signal).not.toBe(controller.signal);
-    expect(inits[0]?.signal?.aborted).toBe(true);
+    const res = await signInLocal("  admin  ", "secret-pass");
+    expect(res.status).toBe("ready");
+    expect(JSON.parse(capturedBody)).toEqual({
+      login_id: "admin",
+      password: "secret-pass",
+    });
+
+    await signInLocal("admin", "secret-pass", { totpCode: "123456" });
+    expect(JSON.parse(capturedBody)).toEqual({
+      login_id: "admin",
+      password: "secret-pass",
+      totp_code: "123456",
+    });
   });
 
-  it("throws a typed EshuApiHttpError carrying the response status on non-2xx", async () => {
-    const fetcher = async (): Promise<Response> => new Response("not found", { status: 404 });
-    const client = new EshuApiClient({ baseUrl: "/eshu-api/", fetcher });
-
-    const error = await client
-      .post("/api/v0/code/relationships", { entity_id: "workload:x" })
-      .then(() => null)
-      .catch((e: unknown) => e);
-
-    expect(error).toBeInstanceOf(EshuApiHttpError);
-    expect((error as EshuApiHttpError).status).toBe(404);
-    expect((error as EshuApiHttpError).message).toContain("404");
-  });
-
-  it("preserves structured Eshu error envelopes on non-2xx responses", async () => {
-    const fetcher = async (): Promise<Response> =>
-      Response.json(
-        {
-          data: null,
-          error: {
-            code: "unsupported_capability",
-            message: "identity trust chains require local-authoritative profile",
-          },
-          truth: null,
-        },
-        { status: 501 },
-      );
-    const client = new EshuApiClient({ baseUrl: "/eshu-api/", fetcher });
-
-    const error = await client
-      .get("/api/v0/secrets-iam/identity-trust-chains?scope_id=s&limit=25")
-      .then(() => null)
-      .catch((e: unknown) => e);
-
-    expect(error).toBeInstanceOf(EshuApiHttpError);
-    expect((error as EshuApiHttpError).status).toBe(501);
-    expect((error as EshuApiHttpError).error?.code).toBe("unsupported_capability");
-    expect((error as EshuApiHttpError).message).toContain("unsupported_capability");
-  });
-
-  it("throws a typed EshuApiHttpError from the JSON helpers too", async () => {
-    const fetcher = async (): Promise<Response> => new Response("boom", { status: 500 });
-    const client = new EshuApiClient({ baseUrl: "/eshu-api/", fetcher });
-
-    const error = await client
-      .getJson("/api/v0/index-status")
-      .then(() => null)
-      .catch((e: unknown) => e);
-
-    expect(error).toBeInstanceOf(EshuApiHttpError);
-    expect((error as EshuApiHttpError).status).toBe(500);
-  });
-
-  it("binds the browser fetch implementation when no custom fetcher is provided", async () => {
-    const calls: Request[] = [];
+  it("parses eshu-api OpenAPI GET /api/v0/auth/providers shape (provider_kind, display_label, provider_config_id)", async () => {
     vi.stubGlobal(
       "fetch",
-      function browserFetch(
-        this: typeof globalThis,
-        input: RequestInfo | URL,
-        init?: RequestInit,
-      ): Promise<Response> {
-        if (this !== globalThis) {
-          throw new TypeError("Illegal invocation");
+      vi.fn(async (url: string) => {
+        if (url.includes("/auth/providers")) {
+          return new Response(
+            JSON.stringify({
+              providers: [
+                {
+                  provider_config_id: "idp_okta_saml",
+                  display_label: "Okta SAML",
+                  provider_kind: "saml",
+                  icon_hint: "saml",
+                },
+                {
+                  provider_config_id: "idp_github_org",
+                  display_label: "GitHub Enterprise",
+                  provider_kind: "github",
+                  icon_hint: "github",
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
         }
-        const request = inspectionRequest(input, init);
-        calls.push(request);
-        return Promise.resolve(Response.json({ status: "healthy" }));
-      },
+        return new Response(JSON.stringify({ authenticated: false, auth: {} }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        });
+      }),
     );
 
-    const client = new EshuApiClient({ baseUrl: "/eshu-api/" });
+    const state = await probeBrowserSession();
+    expect(state.authenticated).toBe(false);
+    expect(state.apiReachable).toBe(true);
+    expect(state.providers).toEqual([
+      {
+        id: "idp_okta_saml",
+        kind: "saml",
+        displayName: "Okta SAML",
+        loginUrl: "/eshu-api/api/v0/auth/saml/providers/idp_okta_saml/login",
+      },
+      {
+        id: "idp_github_org",
+        kind: "github",
+        displayName: "GitHub Enterprise",
+        loginUrl: "/eshu-api/api/v0/auth/github/login?provider_config_id=idp_github_org",
+      },
+    ]);
+  });
+});
 
-    await expect(client.getJson("/api/v0/index-status")).resolves.toEqual({
-      status: "healthy",
-    });
-    expect(calls[0]?.url).toBe("http://localhost:5174/eshu-api/api/v0/index-status");
+describe("EshuApiClient", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("coalesces identical concurrent GET requests and isolates per-caller timeouts", async () => {
+    let resolveFetch!: (res: Response) => void;
+    const fetchMock = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const client = new EshuApiClient("/eshu-api", 5000);
+    const shortCaller = client.get<{ repo_count: number }>("/api/v0/ecosystem/overview", 20);
+    const longCaller = client.get<{ repo_count: number }>("/api/v0/ecosystem/overview", 5000);
+
+    const shortResult = await shortCaller;
+    expect(shortResult.status).toBe("degraded");
+    expect(shortResult.httpStatus).toBe(408);
+
+    resolveFetch(
+      new Response(
+        JSON.stringify({
+          data: { repo_count: 420 },
+          truth: { level: "exact" },
+          error: null,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    const longResult = await longCaller;
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(longResult.status).toBe("ready");
+    expect(longResult.data?.repo_count).toBe(420);
+    expect(longResult.truth?.level).toBe("exact");
+  });
+
+  it("treats 200 OK HTML fallback responses as degraded instead of ready", async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response("<!doctype html><div id=root></div>", {
+          status: 200,
+          headers: { "Content-Type": "text/html" },
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const client = new EshuApiClient("/eshu-api", 5000);
+    const res = await client.get("/api/v0/auth/browser-session");
+
+    expect(res.status).toBe("degraded");
+    expect(res.httpStatus).toBe(200);
+    expect(res.errorMessage).toContain("Expected JSON");
+  });
+
+  it("surfaces 409 Conflict envelope message and truth with ambiguousCandidates on GET", async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            data: null,
+            truth: { level: "partial" },
+            error: { code: "conflict", message: "pass canonical service_id" },
+          }),
+          { status: 409, headers: { "Content-Type": "application/json" } },
+        ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const client = new EshuApiClient("/eshu-api", 5000);
+    const res = await client.get("/api/v0/services/shared-name/story");
+
+    expect(res.status).toBe("degraded");
+    expect(res.httpStatus).toBe(409);
+    expect(res.ambiguousCandidates).toBe(true);
+    expect(res.truth?.level).toBe("partial");
+    expect(res.errorMessage).toContain("service_id");
+  });
+
+  it("degrades cleanly on 503 unconfigured relay responses", async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            error_code: "backend_unavailable",
+            message: "eshu-api: local compute lane is not configured",
+          }),
+          { status: 503, headers: { "Content-Type": "application/json" } },
+        ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const client = new EshuApiClient("/eshu-api", 5000);
+    const res = await client.get("/api/v0/security/edge/cloudflare");
+
+    expect(res.status).toBe("degraded");
+    expect(res.httpStatus).toBe(503);
+    expect(res.errorMessage).toContain("not configured");
+  });
+
+  it("probeBrowserSession rejects 200 OK HTML and unauthenticated payloads", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response("<!doctype html><div>fallback</div>", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+          }),
+      ),
+    );
+    const htmlProbe = await probeBrowserSession();
+    expect(htmlProbe.authenticated).toBe(false);
+    expect(htmlProbe.apiReachable).toBe(false);
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ authenticated: false, auth: {} }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+      ),
+    );
+    const unauthProbe = await probeBrowserSession();
+    expect(unauthProbe.authenticated).toBe(false);
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new DOMException("The operation was aborted.", "AbortError");
+      }),
+    );
+    const timeoutProbe = await probeBrowserSession();
+    expect(timeoutProbe.authenticated).toBe(false);
+    expect(timeoutProbe.apiReachable).toBe(false);
+  });
+});
+
+describe("normalizeServiceStory", () => {
+  it("normalizes multi-lane service story payloads, ingress_posture, and envelope truth", () => {
+    const story = normalizeServiceStory(
+      {
+        service_identity: {
+          service_id: "workload:repository:r_10000001:payments-api",
+          service_name: "payments-api",
+          repo_id: "repository:r_10000001",
+          repo_name: "payments-api",
+          domain: "payments",
+        },
+        api_surface: {
+          endpoint_count: 12,
+          method_count: 18,
+          operation_id_count: 10,
+          endpoints: [
+            { id: "e1", path: "/v1/pay", methods: ["post"], operation_ids: ["createPay"] },
+          ],
+        },
+        ingress_posture: {
+          tls_termination: "proven",
+          waf_coverage: "unproven",
+          edge_count: 3,
+        },
+        deployment_lanes: [
+          { lane: "ecs_terraform", runtime: "node10", environments: ["dev", "prod"] },
+          { lane: "k8s_gitops", runtime: "kubernetes", environments: ["prod"] },
+        ],
+        supply_chain_posture: {
+          cve_impact: {
+            total_findings: 100,
+            affected_findings: 20,
+            kev_findings: 1,
+            reachable_findings: 4,
+            by_severity: { critical: 2, high: 8, medium: 7, low: 3 },
+          },
+          dependabot_alerts: { open: 15 },
+          code_scanning_alerts: { open: 2, total: 3 },
+        },
+        evidence_graph: { nodes: [{}, {}], edges: [{}] },
+      },
+      412,
+      "fallback",
+      { level: "exact", freshness: { state: "fresh" } },
+    );
+
+    expect(story.serviceId).toBe("workload:repository:r_10000001:payments-api");
+    expect(story.truthLevel).toBe("exact");
+    expect(story.ingressPosture.tlsTermination).toBe("proven");
+    expect(story.ingressPosture.wafCoverage).toBe("unproven");
+    expect(story.ingressPosture.edgeCount).toBe(3);
+    expect(story.environments).toHaveLength(2);
+    expect(story.environments.find((e) => e.env === "dev")?.legacyWarning).toBe("Legacy Runtime");
+    expect(story.environments.find((e) => e.env === "prod")?.mode).toBe("Hybrid");
   });
 });

@@ -70,7 +70,13 @@ export default defineConfig({
         url: "http://localhost:5174/"
       }
     },
-    include: ["src/**/*.test.{ts,tsx}", "e2e/**/*.test.ts", "vite.config.test.ts", "scripts/**/*.test.mjs"],
+    include: [
+      "src/**/*.test.{ts,tsx}",
+      "e2e/**/*.test.ts",
+      "vite.config.test.ts",
+      "eslint.config.test.mjs",
+      "scripts/**/*.test.mjs",
+    ],
     globals: true,
     setupFiles: "src/test/setup.ts",
     // Above Testing Library's 5s async budget (src/test/setup.ts) so a
