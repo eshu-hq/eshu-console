@@ -181,19 +181,15 @@ func run(ctx context.Context, cfg config, opts runOptions) error {
 
 	select {
 	case serveErr := <-errCh:
-		shutdownTelemetry(rt, logger)
 		return serveErr
 	case <-ctx.Done():
 		logger.Info("eshu-console shutting down")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()
 		if shutdownErr := srv.Shutdown(shutdownCtx); shutdownErr != nil {
-			shutdownTelemetry(rt, logger)
 			return fmt.Errorf("graceful shutdown: %w", shutdownErr)
 		}
-		serveErr := <-errCh
-		shutdownTelemetry(rt, logger)
-		return serveErr
+		return <-errCh
 	}
 }
 

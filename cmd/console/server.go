@@ -290,11 +290,20 @@ func classifyRoute(cleanPath string) string {
 	}
 }
 
+func normalizeHTTPMethod(method string) string {
+	switch method {
+	case http.MethodGet, http.MethodHead:
+		return method
+	default:
+		return "OTHER"
+	}
+}
+
 func formatHTTPSpanName(_ string, r *http.Request) string {
 	if r == nil || r.URL == nil {
 		return appName
 	}
-	return r.Method + " " + classifyRoute(path.Clean("/"+r.URL.Path))
+	return normalizeHTTPMethod(r.Method) + " " + classifyRoute(path.Clean("/"+r.URL.Path))
 }
 
 func isReservedAPIPrefix(cleanPath string) bool {

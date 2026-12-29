@@ -39,7 +39,7 @@ packaged as `ghcr.io/eshu-hq/eshu-console` via the root `Dockerfile`.
 - **Security headers:** Sets `X-Content-Type-Options: nosniff`,
   `X-Frame-Options: DENY`, and
   `Referrer-Policy: strict-origin-when-cross-origin` on every response.
-- **Observability, signals, and logs:** Wraps static and SPA routes with
+- **Observability, signals, and logs:** Wraps all non-operational routes with
   `sdkotel.WrapHTTPHandler` (with `otelhttp.WithFilter` excluding probes and
   `/metrics`) so inbound W3C `traceparent` headers propagate into request spans
   and canonical JSON logs emitted on `stderr` via

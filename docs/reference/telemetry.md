@@ -55,8 +55,8 @@ static asset routes on public ingress.
 - **Resource constant labels:** OpenTelemetry metrics exported through the
   Prometheus bridge carry constant labels `service_name="eshu-console"` and
   `service_namespace="eshu"` (including `target_info` before traffic arrives).
-- **HTTP server metrics (`otelhttp`):** Static and SPA routes record standard
-  OpenTelemetry HTTP server metrics such as
+- **HTTP server metrics (`otelhttp`):** All non-operational routes record
+  standard OpenTelemetry HTTP server metrics such as
   `http_server_request_duration_seconds`,
   `http_server_request_body_size_bytes`,
   `http_server_response_body_size_bytes`, and `http_server_active_requests`.
@@ -65,16 +65,17 @@ static asset routes on public ingress.
 
 ### Inbound W3C Trace Context Propagation
 
-Static and SPA HTTP routes are wrapped with `sdkotel.WrapHTTPHandler` using
-Eshu's composite W3C `TraceContext` + `Baggage` propagator:
+All non-operational HTTP routes are wrapped with `sdkotel.WrapHTTPHandler`
+using Eshu's composite W3C `TraceContext` + `Baggage` propagator:
 
 - **Probe and scrape exclusion:** `otelhttp.WithFilter` excludes `/healthz`,
   `/readyz`, and `/metrics` (normalized via `path.Clean`) so liveness probes and
   Prometheus scrapes never emit trace spans or distort HTTP request metrics.
-- **Bounded span names:** `otelhttp.WithSpanNameFormatter` maps request paths to
-  closed low-cardinality route groups (`GET /`, `GET /assets/*`, `GET /api/*`,
-  `GET /eshu-api/*`, `GET /*`) so dynamic SPA routes never create unbounded span
-  cardinality.
+- **Bounded span names:** `otelhttp.WithSpanNameFormatter` maps request methods
+  through an allowlist (`GET`, `HEAD`, or `OTHER`) and paths to closed
+  low-cardinality route groups (`GET /`, `GET /assets/*`, `GET /api/*`,
+  `GET /eshu-api/*`, `GET /*`) so arbitrary HTTP methods and dynamic SPA routes
+  never create unbounded span cardinality.
 - **Trace continuity and hygiene:** Valid inbound `traceparent` headers preserve
   `trace_id` and create a child server `span_id` visible in both exported spans
   and structured request logs. Missing or malformed `traceparent` headers start
