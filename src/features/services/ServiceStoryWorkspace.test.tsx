@@ -23,4 +23,18 @@ describe("ServiceStoryWorkspace", () => {
     expect(html).toContain("Environment Parity Matrix");
     expect(html).toContain("Legacy Runtime");
   });
+
+  it("does not leak synthetic fixture services when dataMode is live", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(ServiceStoryWorkspace, {
+        dataMode: "live",
+        selectedServiceId: "",
+        onSelectServiceId: () => {},
+        onOpenSecurity: () => {},
+        onOpenAtlasGraph: () => {},
+      }),
+    );
+    expect(html).not.toContain("acme-org/checkout-api");
+    expect(html).toContain("Loading live service story");
+  });
 });

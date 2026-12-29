@@ -18,4 +18,16 @@ describe("RepositoriesWorkspace", () => {
     expect(html).toContain("acme-org/checkout-api");
     expect(html).toContain("Open Service Story");
   });
+
+  it("does not leak synthetic repositories when dataMode is live", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(RepositoriesWorkspace, {
+        dataMode: "live",
+        onOpenServiceStory: () => {},
+        onOpenBlastGraph: () => {},
+      }),
+    );
+    expect(html).not.toContain("acme-org/checkout-api");
+    expect(html).toContain("Loading live repositories");
+  });
 });

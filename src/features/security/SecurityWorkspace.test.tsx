@@ -31,4 +31,16 @@ describe("SecurityWorkspace", () => {
     expect(html).toContain("no_sbom_attachment");
     expect(html).toContain("no_direct_code_to_cloud_artifact_bridge");
   });
+
+  it("does not leak synthetic findings when dataMode is live", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(SecurityWorkspace, {
+        dataMode: "live",
+        initialTab: "command",
+        onOpenServiceStory: () => {},
+      }),
+    );
+    expect(html).not.toContain("CVE-2026-00101");
+    expect(html).toContain("Loading live security posture");
+  });
 });

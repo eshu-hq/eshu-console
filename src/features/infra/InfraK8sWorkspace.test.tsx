@@ -17,8 +17,8 @@ describe("InfraK8sWorkspace", () => {
     expect(html).toContain("18,420");
     expect(html).toContain("840");
     expect(html).toContain("98.2%");
-    expect(html).toContain("35 attachments");
-    expect(html).toContain("Cloud Fleet &amp; Drift (13.0k)");
+    expect(html).toContain("840 digests");
+    expect(html).toContain("Cloud Fleet &amp; Drift (5)");
     expect(html).toContain("1 · Git Commit");
   });
 });

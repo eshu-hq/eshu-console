@@ -51,7 +51,7 @@
       ],
       "invariants": {
         "visible": [".page-shell", ".source-pill.src-connected"],
-        "requests": ["GET /api/v0/auth/browser-session"]
+        "requests": ["GET /api/v0/auth/browser-session", "GET /api/v0/catalog"]
       },
       "capture": { "target": ".page-shell", "artifact": "services" }
     },
@@ -75,7 +75,7 @@
       ],
       "invariants": {
         "visible": [".page-shell", ".source-pill.src-connected"],
-        "requests": ["GET /api/v0/auth/browser-session"]
+        "requests": ["GET /api/v0/auth/browser-session", "GET /api/v0/repositories"]
       },
       "capture": { "target": ".page-shell", "artifact": "repositories" }
     },
@@ -99,7 +99,7 @@
       ],
       "invariants": {
         "visible": [".page-shell", ".source-pill.src-connected"],
-        "requests": ["GET /api/v0/auth/browser-session"]
+        "requests": ["GET /api/v0/auth/browser-session", "GET /api/v0/security/posture"]
       },
       "capture": { "target": ".page-shell", "artifact": "security" }
     },
@@ -123,7 +123,7 @@
       ],
       "invariants": {
         "visible": [".page-shell", ".source-pill.src-connected"],
-        "requests": ["GET /api/v0/auth/browser-session"]
+        "requests": ["GET /api/v0/auth/browser-session", "GET /api/v0/kubernetes/resources"]
       },
       "capture": { "target": ".page-shell", "artifact": "infra" }
     },
@@ -142,7 +142,7 @@
       ],
       "invariants": {
         "visible": [".page-shell", ".source-pill.src-connected"],
-        "requests": ["GET /api/v0/auth/browser-session"]
+        "requests": ["GET /api/v0/auth/browser-session", "GET /api/v0/status/operations"]
       },
       "capture": { "target": ".page-shell", "artifact": "system" }
     }

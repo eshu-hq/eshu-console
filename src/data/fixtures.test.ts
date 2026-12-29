@@ -27,5 +27,6 @@ describe("synthetic fixtures integrity", () => {
       INFRA_K8S_REAL_DATA.totalImages,
     );
     expect(SERVICE_STORIES.length).toBeGreaterThanOrEqual(3);
+    expect(typeof SYNTHETIC_FLEET.repositories).toBe("number");
   });
 });

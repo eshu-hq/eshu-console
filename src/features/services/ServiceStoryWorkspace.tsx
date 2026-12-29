@@ -11,14 +11,18 @@ import {
 import type React from "react";
 import { useMemo, useState } from "react";
 
+import { fetchLiveServiceStory } from "../../api/liveAdapters";
+import { fetchLiveServiceCatalog } from "../../api/liveWorkspaces";
 import {
   SECURITY_REAL_DATA,
   SERVICE_STORIES,
   type ServiceStoryFixture,
 } from "../../data/realShapeFixtures";
+import { useAsyncResource } from "../../hooks/useAsyncResource";
 import { exportJsonPacket, exportMarkdownPacket, exportPrintPdf } from "../../utils/exportDossier";
 
 interface Props {
+  readonly dataMode?: "live" | "fixtures";
   readonly selectedServiceId: string;
   readonly onSelectServiceId: (serviceId: string) => void;
   readonly onOpenSecurity: (cveId?: string) => void;
@@ -57,33 +61,108 @@ ${envs}
 }
 
 export function ServiceStoryWorkspace({
+  dataMode = "fixtures",
   selectedServiceId,
   onSelectServiceId,
   onOpenSecurity,
   onOpenAtlasGraph,
 }: Props): React.JSX.Element {
-  const service = useMemo(
-    () => SERVICE_STORIES.find((s) => s.serviceId === selectedServiceId) ?? SERVICE_STORIES[0],
-    [selectedServiceId],
+  const isLive = dataMode === "live";
+  const [serviceFilter, setServiceFilter] = useState("");
+
+  const liveCatalog = useAsyncResource(isLive, "service-catalog", fetchLiveServiceCatalog);
+  const catalogEntries = useMemo(
+    () =>
+      isLive
+        ? (liveCatalog.data ?? [])
+        : SERVICE_STORIES.map((s) => ({
+            serviceId: s.serviceId,
+            name: s.name,
+            repoId: s.repoId,
+            repoName: s.repoSlug,
+            kind: s.category,
+            environments: s.environments.map((e) => e.env),
+          })),
+    [isLive, liveCatalog.data],
   );
 
+  const visibleCatalog = useMemo(() => {
+    const q = serviceFilter.trim().toLowerCase();
+    if (!q) return catalogEntries.slice(0, 12);
+    return catalogEntries
+      .filter((c) => [c.name, c.serviceId, c.repoName].join(" ").toLowerCase().includes(q))
+      .slice(0, 12);
+  }, [catalogEntries, serviceFilter]);
+
+  const effectiveServiceId = useMemo(() => {
+    if (selectedServiceId && catalogEntries.some((c) => c.serviceId === selectedServiceId)) {
+      return selectedServiceId;
+    }
+    if (isLive) {
+      return catalogEntries[0]?.serviceId ?? "";
+    }
+    return catalogEntries[0]?.serviceId ?? selectedServiceId;
+  }, [catalogEntries, isLive, selectedServiceId]);
+
+  const liveStory = useAsyncResource(
+    isLive && liveCatalog.status === "ready" && effectiveServiceId !== "",
+    `service-story:${effectiveServiceId}`,
+    () => fetchLiveServiceStory(effectiveServiceId),
+  );
+
+  const service = useMemo<ServiceStoryFixture | null>(() => {
+    if (isLive) return liveStory.data;
+    return SERVICE_STORIES.find((s) => s.serviceId === effectiveServiceId) ?? SERVICE_STORIES[0];
+  }, [isLive, liveStory.data, effectiveServiceId]);
+
   const serviceCveId = useMemo(() => {
+    if (isLive || !service) return undefined;
     const matched = SECURITY_REAL_DATA.cveCorrelations.find(
       (c) => c.affectedServiceId === service.serviceId || c.affectedServiceLabel === service.name,
     );
     return matched?.cveId ?? SECURITY_REAL_DATA.cveCorrelations[0]?.cveId;
-  }, [service]);
+  }, [isLive, service]);
 
   const [activeTab, setActiveTab] = useState<StoryTab>("overview");
   const [endpointQuery, setEndpointQuery] = useState("");
 
   const filteredEndpoints = useMemo(() => {
+    if (!service) return [];
     const q = endpointQuery.trim().toLowerCase();
     if (!q) return service.apiEndpoints;
     return service.apiEndpoints.filter((e) =>
       [e.path, e.operationId, e.specPath, ...e.methods].join(" ").toLowerCase().includes(q),
     );
   }, [service, endpointQuery]);
+
+  if (!service) {
+    return (
+      <div className="workspace-scroll">
+        <div className="panel-head" style={{ marginBottom: 12 }}>
+          <h1 className="hero-title">Service Story Dossier</h1>
+          {isLive ? (
+            <button type="button" className="icon-btn" onClick={liveCatalog.reload}>
+              Refresh Catalog
+            </button>
+          ) : null}
+        </div>
+        {liveCatalog.status === "loading" || liveStory.status === "loading" ? (
+          <div className="panel-card" style={{ color: "var(--text-muted)", fontSize: 13 }}>
+            Loading live service story from /eshu-api…
+          </div>
+        ) : liveCatalog.status === "degraded" || liveStory.status === "degraded" ? (
+          <div className="cve-box dashed-warn" style={{ color: "#fde68a", fontSize: 12 }}>
+            Unable to load service story:{" "}
+            {liveStory.errorMessage ?? liveCatalog.errorMessage ?? "API unavailable"}
+          </div>
+        ) : (
+          <div className="panel-card" style={{ color: "var(--text-muted)", fontSize: 13 }}>
+            No services observed in `/api/v0/catalog` yet.
+          </div>
+        )}
+      </div>
+    );
+  }
 
   const sevTotal = Math.max(
     1,
@@ -95,14 +174,32 @@ export function ServiceStoryWorkspace({
 
   return (
     <div className="workspace-scroll">
-      {/* Service Selector Strip (demonstrates canonical service_id routing, avoiding bare-name 409) */}
+      {/* Service Selector Strip (routes by canonical service_id, avoiding bare-name 409) */}
       <div className="filter-bar" style={{ justifyContent: "space-between" }}>
         <div className="filter-bar" style={{ marginBottom: 0 }}>
-          {SERVICE_STORIES.map((s) => (
+          {catalogEntries.length > 6 ? (
+            <input
+              aria-label="Filter services"
+              placeholder="Filter services…"
+              value={serviceFilter}
+              onChange={(e) => setServiceFilter(e.target.value)}
+              style={{
+                height: 28,
+                borderRadius: 6,
+                border: "1px solid var(--border)",
+                background: "var(--surface)",
+                color: "var(--text)",
+                padding: "0 8px",
+                fontSize: 12,
+                width: 150,
+              }}
+            />
+          ) : null}
+          {visibleCatalog.map((s) => (
             <button
               key={s.serviceId}
               type="button"
-              className={`chip-btn ${s.serviceId === service.serviceId ? "active" : ""}`}
+              className={`chip-btn ${s.serviceId === effectiveServiceId ? "active" : ""}`}
               onClick={() => onSelectServiceId(s.serviceId)}
             >
               {s.name}

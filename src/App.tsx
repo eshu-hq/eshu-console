@@ -26,12 +26,8 @@ import {
 import type React from "react";
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 
-import {
-  fetchLiveOverview,
-  probeBrowserSession,
-  type BrowserSessionState,
-  type LiveOverviewState,
-} from "./api/liveAdapters";
+import { probeBrowserSession, type BrowserSessionState } from "./api/liveAdapters";
+import { fetchLiveAtlasGraph } from "./api/liveWorkspaces";
 import { APP_ROUTE_PATHS, workspaceForPathname, type WorkspaceId } from "./appRoutePaths";
 import { SignInShell } from "./components/auth/SignInShell";
 import { CommandPalette } from "./components/CommandPalette";
@@ -48,6 +44,7 @@ import {
   type NodeLayer,
 } from "./data/mockGraph";
 import { SERVICE_STORIES } from "./data/realShapeFixtures";
+import { useAsyncResource } from "./hooks/useAsyncResource";
 
 const ServiceStoryWorkspace = lazy(() =>
   import("./features/services/ServiceStoryWorkspace").then((m) => ({
@@ -82,11 +79,11 @@ type DataMode = "fixtures" | "live";
 function readInitialDataMode(): DataMode {
   try {
     const raw = window.localStorage.getItem("eshu.console.environment");
-    if (!raw) return "fixtures";
+    if (!raw) return "live";
     const parsed = JSON.parse(raw) as { mode?: unknown };
-    return parsed.mode === "private" ? "live" : "fixtures";
+    return parsed.mode === "demo" || parsed.mode === "fixtures" ? "fixtures" : "live";
   } catch {
-    return "fixtures";
+    return "live";
   }
 }
 
@@ -151,13 +148,12 @@ export function App(): React.JSX.Element {
     });
   };
   const [sessionState, setSessionState] = useState<BrowserSessionState | null>(null);
-  const [liveOverview, setLiveOverview] = useState<LiveOverviewState | null>(null);
   const [workspace, setWorkspaceState] = useState<NavWorkspace>(readInitialWorkspace);
   const [viewMode, setViewMode] = useState<ViewMode>("globe");
-  const [selectedId, setSelectedId] = useState<string>("svc:checkout-api");
-  const [selectedServiceId, setSelectedServiceId] = useState<string>(SERVICE_STORIES[0].serviceId);
+  const [selectedId, setSelectedId] = useState<string>("");
+  const [selectedServiceId, setSelectedServiceId] = useState<string>("");
   const [securityInitialTab, setSecurityInitialTab] = useState<string>("command");
-  const [securityInitialCve, setSecurityInitialCve] = useState<string>("CVE-2026-00101");
+  const [securityInitialCve, setSecurityInitialCve] = useState<string>("");
   const [probingSession, setProbingSession] = useState(() => readInitialDataMode() === "live");
   const [activeLayers, setActiveLayers] = useState<Set<NodeLayer>>(() => new Set(ALL_LAYERS));
   const [autoRotate, setAutoRotate] = useState(true);
@@ -165,6 +161,13 @@ export function App(): React.JSX.Element {
   const [cmdOpen, setCmdOpen] = useState(false);
 
   const shortcutHint = useShortcutHint("mod+k");
+  const isLive = dataMode === "live";
+
+  const liveAtlas = useAsyncResource(
+    isLive && sessionState?.authenticated === true,
+    "atlas-live",
+    fetchLiveAtlasGraph,
+  );
 
   const setWorkspace = (next: NavWorkspace) => {
     setWorkspaceState(next);
@@ -190,51 +193,45 @@ export function App(): React.JSX.Element {
     const state = await probeBrowserSession();
     if (dataModeRef.current !== "live") return;
     setSessionState(state);
-    if (state.authenticated) {
-      const ov = await fetchLiveOverview();
-      if (dataModeRef.current !== "live") return;
-      setLiveOverview(ov.status === "ready" && ov.data ? ov.data : null);
-    } else {
-      setLiveOverview(null);
-    }
     setProbingSession(false);
   };
 
   useEffect(() => {
     if (dataMode !== "live") {
       setSessionState(null);
-      setLiveOverview(null);
       setProbingSession(false);
       return;
     }
     let cancelled = false;
     setProbingSession(true);
-    void probeBrowserSession().then(async (state) => {
+    void probeBrowserSession().then((state) => {
       if (cancelled) return;
       setSessionState(state);
-      if (state.authenticated) {
-        const ov = await fetchLiveOverview();
-        if (!cancelled) {
-          setLiveOverview(ov.status === "ready" && ov.data ? ov.data : null);
-        }
-      } else {
-        setLiveOverview(null);
-      }
-      if (!cancelled) setProbingSession(false);
+      setProbingSession(false);
     });
     return () => {
       cancelled = true;
     };
   }, [dataMode]);
 
+  const activeNodes = useMemo(
+    () => (isLive ? (liveAtlas.data?.nodes ?? []) : GRAPH_NODES),
+    [isLive, liveAtlas.data],
+  );
+
+  const activeEdges = useMemo(
+    () => (isLive ? (liveAtlas.data?.edges ?? []) : GRAPH_EDGES),
+    [isLive, liveAtlas.data],
+  );
+
   const selectedNode = useMemo(
-    () => GRAPH_NODES.find((n) => n.id === selectedId) ?? GRAPH_NODES[0],
-    [selectedId],
+    () => activeNodes.find((n) => n.id === selectedId) ?? activeNodes[0] ?? null,
+    [activeNodes, selectedId],
   );
 
   const visibleNodes = useMemo(
-    () => GRAPH_NODES.filter((n) => activeLayers.has(n.layer)),
-    [activeLayers],
+    () => activeNodes.filter((n) => activeLayers.has(n.layer)),
+    [activeNodes, activeLayers],
   );
 
   if (dataMode === "live" && (probingSession || sessionState === null)) {
@@ -304,20 +301,24 @@ export function App(): React.JSX.Element {
     setWorkspace("security");
   };
 
-  const activeServiceName =
-    SERVICE_STORIES.find((s) => s.serviceId === selectedServiceId)?.name ?? SERVICE_STORIES[0].name;
+  const activeServiceName = isLive
+    ? selectedServiceId || "Service Catalog"
+    : (SERVICE_STORIES.find((s) => s.serviceId === selectedServiceId)?.name ??
+      SERVICE_STORIES[0].name);
 
   const isSpatialAtlas = workspace === "atlas";
-  const isLive = dataMode === "live";
-  const workloadsCount = isLive ? (liveOverview?.workloads ?? null) : FLEET_TRUTH.workloads;
-  const instancesCount = isLive ? (liveOverview?.instances ?? null) : FLEET_TRUTH.instances;
-  const reposCount = isLive ? (liveOverview?.repositories ?? null) : FLEET_TRUTH.repositories;
+  const workloadsCount = isLive ? (liveAtlas.data?.workloads ?? null) : FLEET_TRUTH.workloads;
+  const instancesCount = isLive ? (liveAtlas.data?.instances ?? null) : FLEET_TRUTH.instances;
+  const reposCount = isLive ? (liveAtlas.data?.repositories ?? null) : FLEET_TRUTH.repositories;
+  const affectedCodeCves = isLive
+    ? (liveAtlas.data?.affectedCodeCves ?? null)
+    : FLEET_TRUTH.affectedPackageFindings;
   const activeTruthLevel = isLive
-    ? (liveOverview?.truth?.level ?? "partial")
+    ? (liveAtlas.data?.truthLevel ?? "partial")
     : FLEET_TRUTH.truthLevel;
 
   return (
-    <div className={`app-shell ${isSpatialAtlas ? "" : "wide-workspace"}`}>
+    <div className={`app-shell ${isSpatialAtlas && selectedNode ? "" : "wide-workspace"}`}>
       {/* Top Bar */}
       <header className="topbar">
         <div className="brand">
@@ -331,21 +332,17 @@ export function App(): React.JSX.Element {
               <span>/</span>
               <span className="active mono">
                 {workspace === "atlas"
-                  ? selectedNode.name
+                  ? (selectedNode?.name ?? (liveAtlas.status === "loading" ? "Loading…" : "Fleet"))
                   : workspace === "services"
                     ? activeServiceName
                     : workspace === "security"
-                      ? securityInitialTab === "correlation"
+                      ? securityInitialTab === "correlation" && securityInitialCve
                         ? securityInitialCve
                         : "Command & Query"
                       : workspace === "repositories"
-                        ? isLive
-                          ? "Repositories (Demo Fixtures)"
-                          : `${reposCount ?? "—"} Indexed Repos`
+                        ? `${reposCount ?? "—"} Indexed Repos`
                         : workspace === "infra"
-                          ? isLive
-                            ? "Infra & K8s (Demo Fixtures)"
-                            : "18,420 K8s · 840 OCI"
+                          ? "Kubernetes & Cloud"
                           : "Pipeline & On-Call"}
               </span>
             </div>
@@ -461,36 +458,67 @@ export function App(): React.JSX.Element {
                   <strong>{workloadsCount ?? "—"}</strong>
                   <span>workloads</span>
                 </div>
-                {!isLive ? (
-                  <>
-                    <div className="kpi-chip">
-                      <strong>{(FLEET_TRUTH.graphNodes / 1000).toFixed(1)}k</strong>
-                      <span>nodes</span>
-                    </div>
-                    <div className="kpi-chip">
-                      <strong>{(FLEET_TRUTH.relationships / 1_000_000).toFixed(2)}M</strong>
-                      <span>edges</span>
-                    </div>
-                    <div className="kpi-chip">
-                      <strong style={{ color: "var(--rose)" }}>
-                        {FLEET_TRUTH.affectedPackageFindings.toLocaleString()}
-                      </strong>
-                      <span>affected code CVEs</span>
-                    </div>
-                  </>
-                ) : (
-                  <div className="kpi-chip">
-                    <strong style={{ color: "var(--amber)" }}>Live Overview</strong>
-                    <span>canvas showing demo graph topology</span>
-                  </div>
-                )}
+                <div className="kpi-chip">
+                  <strong>
+                    {isLive ? activeNodes.length : `${(FLEET_TRUTH.graphNodes / 1000).toFixed(1)}k`}
+                  </strong>
+                  <span>{isLive ? "mapped nodes" : "nodes"}</span>
+                </div>
+                <div className="kpi-chip">
+                  <strong>
+                    {isLive
+                      ? activeEdges.length
+                      : `${(FLEET_TRUTH.relationships / 1_000_000).toFixed(2)}M`}
+                  </strong>
+                  <span>edges</span>
+                </div>
+                <div className="kpi-chip">
+                  <strong style={{ color: "var(--rose)" }}>
+                    {affectedCodeCves !== null ? affectedCodeCves.toLocaleString() : "—"}
+                  </strong>
+                  <span>affected code CVEs</span>
+                </div>
               </div>
             </div>
 
-            {viewMode === "globe" ? (
+            {isLive && liveAtlas.status === "loading" && activeNodes.length === 0 ? (
+              <div
+                style={{
+                  height: "100%",
+                  display: "grid",
+                  placeItems: "center",
+                  color: "var(--text-muted)",
+                  fontSize: 13,
+                }}
+              >
+                Loading live fleet topology from /eshu-api…
+              </div>
+            ) : !selectedNode ? (
+              <div
+                style={{
+                  height: "100%",
+                  display: "grid",
+                  placeItems: "center",
+                  padding: 32,
+                  textAlign: "center",
+                  color: "var(--text-muted)",
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: 14, color: "var(--text)", marginBottom: 6 }}>
+                    {liveAtlas.status === "degraded"
+                      ? `Live Atlas degraded: ${liveAtlas.errorMessage ?? "API unavailable"}`
+                      : "No graph entities observed yet in this Eshu instance."}
+                  </div>
+                  <button type="button" className="icon-btn primary" onClick={liveAtlas.reload}>
+                    Retry Live Fetch
+                  </button>
+                </div>
+              </div>
+            ) : viewMode === "globe" ? (
               <KnowledgeGlobe
-                nodes={GRAPH_NODES}
-                edges={GRAPH_EDGES}
+                nodes={activeNodes}
+                edges={activeEdges}
                 activeLayers={activeLayers}
                 selectedId={selectedNode.id}
                 autoRotate={autoRotate}
@@ -502,8 +530,8 @@ export function App(): React.JSX.Element {
             ) : viewMode === "graph" ? (
               <ServiceBlastGraph
                 focusNode={selectedNode}
-                nodes={GRAPH_NODES}
-                edges={GRAPH_EDGES}
+                nodes={activeNodes}
+                edges={activeEdges}
                 onSelectNode={(n) => setSelectedId(n.id)}
               />
             ) : (
@@ -614,13 +642,15 @@ export function App(): React.JSX.Element {
                     >
                       <ZoomIn size={13} />
                     </button>
-                    <button
-                      type="button"
-                      className="icon-btn primary"
-                      onClick={() => handleFocusGraph(selectedNode)}
-                    >
-                      Focus {selectedNode.name}
-                    </button>
+                    {selectedNode ? (
+                      <button
+                        type="button"
+                        className="icon-btn primary"
+                        onClick={() => handleFocusGraph(selectedNode)}
+                      >
+                        Focus {selectedNode.name}
+                      </button>
+                    ) : null}
                   </>
                 ) : (
                   <button
@@ -635,14 +665,16 @@ export function App(): React.JSX.Element {
             </div>
           </main>
 
-          <InspectorDrawer
-            node={selectedNode}
-            nodes={GRAPH_NODES}
-            edges={GRAPH_EDGES}
-            viewMode={viewMode}
-            onFocusGraph={handleFocusGraph}
-            onSelectNode={(n) => setSelectedId(n.id)}
-          />
+          {selectedNode ? (
+            <InspectorDrawer
+              node={selectedNode}
+              nodes={activeNodes}
+              edges={activeEdges}
+              viewMode={viewMode}
+              onFocusGraph={handleFocusGraph}
+              onSelectNode={(n) => setSelectedId(n.id)}
+            />
+          ) : null}
         </>
       ) : (
         <main
@@ -656,33 +688,10 @@ export function App(): React.JSX.Element {
             overflow: "hidden",
           }}
         >
-          {isLive ? (
-            <div
-              role="status"
-              style={{
-                padding: "8px 22px",
-                borderBottom: "1px solid rgba(251, 191, 36, 0.35)",
-                background: "rgba(251, 191, 36, 0.08)",
-                color: "#fde68a",
-                fontSize: 12,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 12,
-              }}
-            >
-              <span>
-                Live session connected (overview counters live). This workspace body currently
-                displays synthetic demo fixtures until per-pane live loaders are wired.
-              </span>
-              <button type="button" className="icon-btn" onClick={() => setDataMode("fixtures")}>
-                Switch to Fixtures
-              </button>
-            </div>
-          ) : null}
           <Suspense fallback={<WorkspaceFallback />}>
             {workspace === "services" ? (
               <ServiceStoryWorkspace
+                dataMode={dataMode}
                 selectedServiceId={selectedServiceId}
                 onSelectServiceId={setSelectedServiceId}
                 onOpenSecurity={openSecurity}
@@ -693,6 +702,7 @@ export function App(): React.JSX.Element {
               />
             ) : workspace === "repositories" ? (
               <RepositoriesWorkspace
+                dataMode={dataMode}
                 onOpenServiceStory={openServiceStory}
                 onOpenBlastGraph={() => {
                   setWorkspace("atlas");
@@ -701,22 +711,24 @@ export function App(): React.JSX.Element {
               />
             ) : workspace === "security" ? (
               <SecurityWorkspace
-                key={`${securityInitialTab}:${securityInitialCve}`}
+                key={`${dataMode}:${securityInitialTab}:${securityInitialCve}`}
+                dataMode={dataMode}
                 initialTab={securityInitialTab}
-                initialCveId={securityInitialCve}
+                initialCveId={securityInitialCve || undefined}
                 onOpenServiceStory={openServiceStory}
               />
             ) : workspace === "infra" ? (
               <InfraK8sWorkspace
+                dataMode={dataMode}
                 onOpenGlobe={() => {
                   setWorkspace("atlas");
                   setViewMode("globe");
                 }}
-                onOpenSecurity={() => openSecurity("CVE-2026-00101")}
+                onOpenSecurity={() => openSecurity()}
                 onOpenServiceStory={openServiceStory}
               />
             ) : (
-              <SystemWorkspace />
+              <SystemWorkspace dataMode={dataMode} />
             )}
           </Suspense>
         </main>
@@ -726,7 +738,7 @@ export function App(): React.JSX.Element {
       <CommandPalette
         open={cmdOpen}
         onOpenChange={setCmdOpen}
-        nodes={GRAPH_NODES}
+        nodes={activeNodes}
         onJump={(n) => {
           setSelectedId(n.id);
           setActiveLayers((prev) => new Set([...prev, n.layer]));
