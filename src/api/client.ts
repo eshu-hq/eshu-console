@@ -2,6 +2,8 @@
 // Real Eshu API client implementing canonical envelope parsing, CSRF cookie handling,
 // concurrent request coalescing with per-caller timeout isolation, and explicit degradation.
 
+import { isValidTraceparent, resolveTraceparent, TRACEPARENT_HEADER } from "./traceparent";
+
 export type TruthLevel = "exact" | "derived" | "partial" | "not_observed";
 
 export interface EshuTruth {
@@ -36,6 +38,10 @@ export interface ApiResult<T> {
   readonly httpStatus: number;
   readonly errorMessage?: string;
   readonly ambiguousCandidates?: boolean;
+}
+
+export interface ApiRequestOptions {
+  readonly traceparent?: string;
 }
 
 export const ESHU_ENVELOPE_ACCEPT = "application/eshu.envelope+json";
@@ -97,12 +103,22 @@ export class EshuApiClient {
   }
 
   // Coalesces identical concurrent GET requests while isolating per-caller timeout budgets.
-  async get<T>(path: string, timeoutMs = this.timeoutMs): Promise<ApiResult<T>> {
-    const key = `GET:${path}`;
+  async get<T>(
+    path: string,
+    timeoutMs = this.timeoutMs,
+    options?: ApiRequestOptions,
+  ): Promise<ApiResult<T>> {
+    const callerTraceparent =
+      options?.traceparent !== undefined && isValidTraceparent(options.traceparent)
+        ? options.traceparent
+        : undefined;
+    const key = callerTraceparent ? `GET:${path}:${callerTraceparent}` : `GET:${path}`;
     let shared = this.inFlight.get(key) as Promise<ApiResult<T>> | undefined;
     if (!shared) {
       const upstreamBudget = Math.max(this.timeoutMs, timeoutMs);
-      shared = this.execute<T>("GET", path, undefined, upstreamBudget).finally(() => {
+      shared = this.execute<T>("GET", path, undefined, upstreamBudget, {
+        traceparent: callerTraceparent,
+      }).finally(() => {
         this.inFlight.delete(key);
       });
       this.inFlight.set(key, shared);
@@ -110,8 +126,13 @@ export class EshuApiClient {
     return raceWithTimeout(shared, timeoutMs);
   }
 
-  async post<T>(path: string, body: unknown, timeoutMs = this.timeoutMs): Promise<ApiResult<T>> {
-    return this.execute<T>("POST", path, body, timeoutMs);
+  async post<T>(
+    path: string,
+    body: unknown,
+    timeoutMs = this.timeoutMs,
+    options?: ApiRequestOptions,
+  ): Promise<ApiResult<T>> {
+    return this.execute<T>("POST", path, body, timeoutMs, options);
   }
 
   private async execute<T>(
@@ -119,13 +140,17 @@ export class EshuApiClient {
     path: string,
     body?: unknown,
     timeoutMs = this.timeoutMs,
+    options?: ApiRequestOptions,
   ): Promise<ApiResult<T>> {
     const started = performance.now();
     const controller = new AbortController();
     const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
 
     try {
-      const headers: Record<string, string> = { Accept: ESHU_ENVELOPE_ACCEPT };
+      const headers: Record<string, string> = {
+        Accept: ESHU_ENVELOPE_ACCEPT,
+        [TRACEPARENT_HEADER]: resolveTraceparent(options?.traceparent),
+      };
       if (method === "POST") {
         headers["Content-Type"] = "application/json";
         const csrf = readCsrfCookie();
