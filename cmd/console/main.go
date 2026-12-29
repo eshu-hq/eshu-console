@@ -18,11 +18,15 @@ import (
 	"syscall"
 	"time"
 
+	sdkotel "github.com/eshu-hq/eshu-sdk/otel"
 	"github.com/eshu-hq/eshu-sdk/runtimecontract/buildinfo"
+	"github.com/eshu-hq/eshu-sdk/runtimecontract/telemetrycontract"
 )
 
 const (
-	appName = "eshu-console"
+	appName          = "eshu-console"
+	componentName    = "console"
+	runtimeRoleServe = "serve"
 
 	defaultListenAddr = ":8080"
 	defaultDistDir    = "/srv/console"
@@ -39,6 +43,12 @@ type config struct {
 	distDir string
 }
 
+type runOptions struct {
+	logWriter              io.Writer
+	disableGlobalProviders bool
+	onListen               func(net.Addr)
+}
+
 func main() {
 	if handled, err := buildinfo.PrintVersionFlag(os.Args[1:], os.Stdout, appName); handled {
 		if err != nil {
@@ -48,7 +58,7 @@ func main() {
 		return
 	}
 
-	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	logger := newConsoleLogger(os.Stderr)
 	cfg, err := parseConfig(os.Args[1:], os.Stderr)
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -59,12 +69,23 @@ func main() {
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	err = run(ctx, cfg, logger, nil)
+	err = run(ctx, cfg, runOptions{logWriter: os.Stderr})
 	stop()
 	if err != nil {
 		logger.Error("eshu-console exited with error", "error", err)
 		os.Exit(1)
 	}
+}
+
+func newConsoleLogger(w io.Writer) *slog.Logger {
+	if w == nil {
+		w = io.Discard
+	}
+	b, err := telemetrycontract.NewBootstrap(appName)
+	if err != nil {
+		return slog.New(slog.NewJSONHandler(w, nil))
+	}
+	return telemetrycontract.NewLoggerWithWriter(b, componentName, runtimeRoleServe, w)
 }
 
 func parseConfig(args []string, errOut io.Writer) (config, error) {
@@ -89,12 +110,30 @@ func parseConfig(args []string, errOut io.Writer) (config, error) {
 	return cfg, nil
 }
 
-// run validates the asset directory, binds the listener, and serves requests
-// until ctx is canceled. If onListen is non-nil it receives the bound address.
-func run(ctx context.Context, cfg config, logger *slog.Logger, onListen func(net.Addr)) error {
-	if logger == nil {
-		logger = slog.New(slog.NewJSONHandler(io.Discard, nil))
+// run bootstraps telemetry, validates the asset directory, binds the listener,
+// and serves requests until ctx is canceled.
+func run(ctx context.Context, cfg config, opts runOptions) error {
+	logWriter := opts.logWriter
+	if logWriter == nil {
+		logWriter = os.Stderr
 	}
+
+	rt, err := sdkotel.BootstrapService(ctx, sdkotel.ServiceConfig{
+		ServiceName:            appName,
+		ServiceNamespace:       telemetrycontract.DefaultServiceNamespace,
+		ServiceVersion:         buildinfo.AppVersion(),
+		Component:              componentName,
+		RuntimeRole:            runtimeRoleServe,
+		LogWriter:              logWriter,
+		DisableGlobalProviders: opts.disableGlobalProviders,
+	})
+	if err != nil {
+		return fmt.Errorf("bootstrap console telemetry: %w", err)
+	}
+	logger := rt.Logger
+	defer func() {
+		shutdownTelemetry(rt, logger)
+	}()
 
 	info, err := os.Stat(cfg.distDir)
 	if err != nil {
@@ -104,7 +143,7 @@ func run(ctx context.Context, cfg config, logger *slog.Logger, onListen func(net
 		return fmt.Errorf("console dist path %q is not a directory", cfg.distDir)
 	}
 
-	handler, err := NewHandler(os.DirFS(cfg.distDir), logger)
+	handler, err := NewInstrumentedHandler(os.DirFS(cfg.distDir), rt)
 	if err != nil {
 		return fmt.Errorf("init console handler from %q: %w", cfg.distDir, err)
 	}
@@ -114,8 +153,8 @@ func run(ctx context.Context, cfg config, logger *slog.Logger, onListen func(net
 	if err != nil {
 		return fmt.Errorf("listen on %q: %w", cfg.addr, err)
 	}
-	if onListen != nil {
-		onListen(ln.Addr())
+	if opts.onListen != nil {
+		opts.onListen(ln.Addr())
 	}
 
 	srv := &http.Server{
@@ -142,14 +181,29 @@ func run(ctx context.Context, cfg config, logger *slog.Logger, onListen func(net
 
 	select {
 	case serveErr := <-errCh:
+		shutdownTelemetry(rt, logger)
 		return serveErr
 	case <-ctx.Done():
 		logger.Info("eshu-console shutting down")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()
 		if shutdownErr := srv.Shutdown(shutdownCtx); shutdownErr != nil {
+			shutdownTelemetry(rt, logger)
 			return fmt.Errorf("graceful shutdown: %w", shutdownErr)
 		}
-		return <-errCh
+		serveErr := <-errCh
+		shutdownTelemetry(rt, logger)
+		return serveErr
+	}
+}
+
+func shutdownTelemetry(rt *sdkotel.ServiceRuntime, logger *slog.Logger) {
+	if rt == nil {
+		return
+	}
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+	if err := rt.Shutdown(shutdownCtx); err != nil && logger != nil {
+		logger.Warn("eshu-console telemetry shutdown failed", "error", err)
 	}
 }

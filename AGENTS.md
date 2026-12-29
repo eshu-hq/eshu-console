@@ -41,9 +41,9 @@ once per host): `npm run e2e:mock`, `npm run verify:test`, `npm run a11y`.
 - `docs/internal/gates/console-bundle-budget.md` — raise a threshold only with
   measured justification in the same change.
 - Server runtime contract (`cmd/console`, root `Dockerfile`): `FROM scratch`,
-  UID/GID `65532:65532`, `:8080`, SPA fallback, `GET /healthz` + `/readyz`,
-  `/api` + `/eshu-api` 404 (never HTML). Multi-arch publishing runs in
-  `.github/workflows/docker-publish.yml`.
+  UID/GID `65532:65532`, `:8080`, SPA fallback, `GET /healthz` + `/readyz` +
+  `/metrics`, `/api` + `/eshu-api` 404 (never HTML). Multi-arch publishing runs
+  in `.github/workflows/docker-publish.yml`.
 
 ## Conventions
 
