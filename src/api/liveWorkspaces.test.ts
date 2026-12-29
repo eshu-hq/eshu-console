@@ -499,5 +499,20 @@ describe("liveWorkspaces OpenAPI payload adapters", () => {
     expect(sys.data?.activeWorkSource).toBe("postgres_queue");
     expect(sys.data?.onCallRows[0]?.responder).toBe("Dana Patel");
     expect(sys.data?.onCallRows[0]?.policy).toBe("EP-Override");
+
+    // Non-leak invariant: normalized live models must contain zero synthetic fixture identifiers.
+    const serialized = JSON.stringify({ cat, repos, repoDetail, sec, corr, infra, sys });
+    for (const fixtureMarker of [
+      "checkout-api",
+      "acme-org/",
+      "CVE-2026-00101",
+      "CVE-2026-00912",
+      "2026-12-29T00:42:49Z",
+      "4 / 12 conns",
+    ]) {
+      expect(serialized, `Synthetic fixture marker leaked: ${fixtureMarker}`).not.toContain(
+        fixtureMarker,
+      );
+    }
   });
 });
