@@ -141,6 +141,17 @@ func TestInstrumentedHandlerMetricsEndpoint(t *testing.T) {
 		t.Fatalf("GET /metrics missing http_server_request_duration_seconds:\n%s", afterBody)
 	}
 
+	// HEAD /metrics must succeed with identical headers and empty body.
+	headRec := httptest.NewRecorder()
+	handler.ServeHTTP(headRec, httptest.NewRequest(http.MethodHead, "/metrics", nil))
+	if headRec.Code != http.StatusOK {
+		t.Fatalf("HEAD /metrics: status = %d, want 200", headRec.Code)
+	}
+	if got := headRec.Header().Get("Cache-Control"); got != cacheControlNoStore {
+		t.Fatalf("HEAD /metrics: Cache-Control = %q, want %q", got, cacheControlNoStore)
+	}
+	assertSecurityHeaders(t, headRec.Header())
+
 	// POST /metrics must fail closed with 405.
 	postRec := httptest.NewRecorder()
 	handler.ServeHTTP(postRec, httptest.NewRequest(http.MethodPost, "/metrics", nil))
