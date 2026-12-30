@@ -1,8 +1,33 @@
 # Eshu Console
 
-Standalone repository for the Eshu Console v2 SPA built on `@ui-sdk/core` and
-`@ui-sdk/react`, its hardened static Go server (`cmd/console`), and the
-`ghcr.io/eshu-hq/eshu-console` container image.
+Eshu Console is the web interface for Eshu. It helps engineers see how their
+code, services, cloud resources, and security findings connect, so they can
+answer questions like "what runs this repository?", "what breaks if this
+service changes?", and "which workloads are actually affected by this CVE?"
+without digging through separate tools.
+
+The console is a browser app with no data of its own. It reads everything
+from `eshu-api`, the Eshu API service, over `/eshu-api`. A small Go program
+in [`cmd/console`](cmd/console/) serves the built app as static files in the
+published container image; it does not hold API data either.
+
+New to Eshu? Start with the documentation at
+[docs.geteshu.com](https://docs.geteshu.com/).
+
+```mermaid
+flowchart LR
+  Browser["Operator's browser"]
+  Console["Eshu Console SPA<br/>(this repo, src/)"]
+  Server["Static Go server<br/>(cmd/console, :8080)"]
+  Api["eshu-api<br/>(/eshu-api/api/v0/*)"]
+  Graph["Eshu knowledge graph<br/>(behind eshu-api)"]
+
+  Browser --> Server
+  Server -->|"serves static files"| Console
+  Browser -->|"runs"| Console
+  Console -->|"typed API calls"| Api
+  Api --> Graph
+```
 
 ## Workspaces
 
@@ -43,10 +68,12 @@ npm test                      # vitest (unit + component + contract)
 npm run build                 # vite + bundle budget + composition report
 npm run lint                  # eslint flat config + shrink-only ratchet
 npm run format:check          # prettier
-npm run fixtures:sanitize     # private-identifier hygiene check
+npm run fixtures:sanitize     # fixture sanitization check
 npm run fixtures:sanitize:test
 npm run audit                 # npm audit --audit-level=high
 go test -race -v ./cmd/console/...
+go vet ./...
+golangci-lint run ./...
 ```
 
 Browser gates (after `npx playwright install chromium`):
@@ -64,3 +91,7 @@ Run the dev server with `npm run dev` (proxies `/eshu-api` to
 bar toggle to switch between **Fixtures** (real-shape synthetic fleet data) and
 **Live API** (`/eshu-api/api/v0/auth/browser-session`, CSRF-aware local sign-in,
 and SSO provider links).
+
+## Security
+
+See [SECURITY.md](SECURITY.md) for how to report a vulnerability privately.

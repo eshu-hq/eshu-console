@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 import { describe, expect, it } from "vitest";
 
-import { FLEET_TRUTH, GRAPH_EDGES, GRAPH_NODES } from "./mockGraph";
+import { APP_ROUTE_PATHS, type WorkspaceId as CanonicalWorkspaceId } from "../appRoutePaths";
+import { FLEET_TRUTH, GRAPH_EDGES, GRAPH_NODES, type WorkspaceId } from "./mockGraph";
 import {
   INFRA_K8S_REAL_DATA,
   REPOSITORIES_REAL_DATA,
@@ -28,5 +29,10 @@ describe("synthetic fixtures integrity", () => {
     );
     expect(SERVICE_STORIES.length).toBeGreaterThanOrEqual(3);
     expect(typeof SYNTHETIC_FLEET.repositories).toBe("number");
+  });
+
+  it("re-exports the canonical WorkspaceId from appRoutePaths", () => {
+    const ids: readonly WorkspaceId[] = Object.keys(APP_ROUTE_PATHS) as CanonicalWorkspaceId[];
+    expect(ids).toEqual(["atlas", "services", "repositories", "security", "infra", "system"]);
   });
 });
