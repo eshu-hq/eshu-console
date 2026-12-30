@@ -32,8 +32,9 @@ export const BUDGETS = {
   // eagerly. The other v2 workspaces (services, repositories, security,
   // infra, system) are code-split with React.lazy, so they arrive as their
   // own async chunks rather than landing here. Measured ~331.5 KiB in the
-  // current v2 build; the budget keeps deliberate headroom over that.
-  main: 726 * KIB,
+  // current v2 build; capped at 450 KiB (~36% headroom) so ordinary churn
+  // passes while re-eager-loading a workspace trips the gate.
+  main: 450 * KIB,
   // React/runtime vendor (react, react-dom, react-router). Stable, cached
   // across deploys via its own manualChunk. Measured ~4.2 KiB in the
   // current v2 build (most of react-dom lands in the main entry by design;

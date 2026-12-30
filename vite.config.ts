@@ -16,12 +16,9 @@ export default defineConfig({
     outDir: "dist",
     // The authoritative size gate is scripts/console-bundle-budget.mjs
     // (npm run bundle-budget), which enforces per-chunk budgets after
-    // the build. Vite's generic 500 kB warning would otherwise fire on the
-    // intentionally eager main chunk and the lazy diagram libraries on every
-    // build; align the warning limit with the documented main-chunk budget so
-    // the build log stays signal, not noise. See
-    // docs/internal/gates/console-bundle-budget.md.
-    chunkSizeWarningLimit: 726,
+    // the build. Align Vite's chunk-size warning limit with the documented
+    // main-chunk budget (450 KiB) in docs/internal/gates/console-bundle-budget.md.
+    chunkSizeWarningLimit: 450,
     rollupOptions: {
       output: {
         // Split stable, cacheable vendor code out of the main entry chunk so

@@ -112,7 +112,7 @@ ELK chunks cannot each consume the full exception.
 
 | Budget key     | Threshold | What it covers                                              |
 | -------------- | --------- | ----------------------------------------------------------- |
-| `main`         | 726 KiB   | Main entry chunk: app shell, router, Atlas workspace        |
+| `main`         | 450 KiB   | Main entry chunk: app shell, router, Atlas workspace (~36% headroom over 331.5 KiB measured) |
 | `react-vendor` | 120 KiB   | `react`, `react-dom`, `react-router`                        |
 | `d3`           | 200 KiB   | d3 vendor chunk (not emitted in v2; cap only)               |
 | `icons`        | 80 KiB    | `lucide-react` icon set                                     |
@@ -123,11 +123,11 @@ ELK chunks cannot each consume the full exception.
 | `elk`          | 1,500 KiB | ELK layout engine (not emitted in v2; aggregate cap only)   |
 | _(default)_    | 700 KiB   | Any other async chunk, including each lazy workspace chunk  |
 
-Vite's generic 500 kB chunk-size warning is raised to `726` (the main-chunk
-budget) in `vite.config.ts` so the build log is not noisy about the
-intentionally eager main chunk. The bundle budget script is the authoritative
-gate, not the Vite warning. The ELK allowance is limited to hashed
-`elk-*.js` assets; other async chunks still use the 700 KiB default.
+Vite's chunk-size warning threshold is set to `450` (matching the `main`
+budget) in `vite.config.ts` so Vite warnings align with the budget gate. The
+bundle budget script is the authoritative gate, not the Vite warning. The ELK
+allowance is limited to hashed `elk-*.js` assets; other async chunks still
+use the 700 KiB default.
 
 ## Changing a threshold
 

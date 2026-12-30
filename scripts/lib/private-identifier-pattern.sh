@@ -7,13 +7,13 @@
 # inside the pattern, so call `rg -e "$PRIVATE_IDENTIFIER_PATTERN"` without -i.
 #
 # This file intentionally contains only generic synthetic example tokens
-# (for example "acme-corp-internal" and "example-private-tenant"). Real
-# tenant, environment, or organization identifiers must never be committed
-# here. Operators who need to block real identifiers supply them through an
-# optional external denylist file outside git, named by
-# ESHU_PRIVATE_IDENTIFIER_DENYLIST_FILE (see
-# scripts/verify-answer-demo-fixtures-sanitized.sh). That file is loaded at
-# runtime and is never part of this repository.
+# (for example "acme-corp-internal" and "example-private-tenant") for public
+# synthetic-shape hygiene. Real tenant, environment, or organization
+# identifiers must never be committed here and are NOT covered by default
+# public CI runs. Operators who need real-identifier detection own that
+# coverage via ESHU_PRIVATE_IDENTIFIER_DENYLIST_FILE (see
+# scripts/verify-answer-demo-fixtures-sanitized.sh), supplied outside git
+# (locally or from a private CI secret).
 #
 # Deliberately NOT matched: generic repository-id shapes and plain digit
 # runs. Both are dominated by synthetic and golden-corpus values, so a shape

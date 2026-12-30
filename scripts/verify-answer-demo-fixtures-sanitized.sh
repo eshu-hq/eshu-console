@@ -2,22 +2,25 @@
 #
 # Fixture sanitization scan for the answer-demo fixture directories.
 #
-# Forbids real repository naming conventions (the `api-node-` prefix),
-# machine user paths, generic environment-token shapes, and synthetic
-# private-tenant example tokens in fixture-bearing trees. The synthetic
-# example tokens come from scripts/lib/private-identifier-pattern.sh.
+# Default public-CI scope (synthetic-shape hygiene only):
+# Forbids generic repository-prefix shapes (`api-node-`), machine user paths
+# (`/Users/`), generic Terraform/scoped-package shapes (`TF__XX`, `@xxx/`),
+# and synthetic private-tenant example tokens from
+# scripts/lib/private-identifier-pattern.sh.
 #
-# Real private identifiers are never committed to this repository. An
-# operator may supply them at runtime through an optional external denylist
-# file outside git:
+# Organization-specific real identifiers are never committed to this public
+# repository and are NOT covered by default public CI when
+# ESHU_PRIVATE_IDENTIFIER_DENYLIST_FILE is unset. Real-identifier detection
+# is operator-owned: supply a private denylist outside git (locally or via
+# a private CI secret):
 #
 #   ESHU_PRIVATE_IDENTIFIER_DENYLIST_FILE=/path/outside/git/denylist.txt
 #
 # The file holds one ripgrep regex fragment per line; blank lines and lines
 # starting with '#' are ignored. When the variable is unset or empty, only
-# the public-safe generic patterns apply. When it is set to a path that is
-# missing or unreadable, this gate fails closed with exit 2 rather than
-# silently scanning without the denylist.
+# the public-safe generic and synthetic patterns apply. When it is set to a
+# path that is missing or unreadable, this gate fails closed with exit 2
+# rather than silently scanning without the denylist.
 #
 # CI runs this in .github/workflows/ci.yml's "Answer demo fixtures sanitized"
 # step. The seeded RED/GREEN mirror is
