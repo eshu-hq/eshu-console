@@ -23,56 +23,38 @@ const KIB = 1024;
 
 // BUDGETS maps a stable budget key to its maximum allowed raw minified size in
 // bytes. Keys are derived by classifyAsset() from hashed filenames so they stay
-// stable across builds. Heavy visualization libraries (mermaid, cytoscape,
-// wardley, katex) are intentionally large but are lazy-loaded route/feature
-// chunks, NOT part of the initial download, so they get their own generous
-// budgets rather than being forced into the main entry budget.
+// stable across builds. Heavy visualization libraries kept as budget keys
+// (mermaid, cytoscape, wardley, katex, elk, d3) are not emitted by the
+// current v2 build; their budgets remain as caps so a future lazy chunk
+// cannot be forced into the main entry budget or land without a ceiling.
 export const BUDGETS = {
-  // Main entry chunk: app shell + router + the eagerly imported page set (~40
-  // routed pages of business logic). This is intentionally the largest first-
-  // load chunk: the console is a dense single-page operator UI and most pages
-  // are reachable from the primary nav, so eager loading keeps navigation
-  // instant. Heavy *dependencies* have been split out (d3 -> lazy workspace
-  // route, react/icons -> vendor chunks, mermaid/cytoscape/wardley/katex ->
-  // lazy diagram chunks). Measured ~722.1 KiB after #4746 (guided-questions)
-  // and #4024 (semantic-search) each added a routed page whose eager nav entry
-  // (icon, message, route, capability mapping) lands here even though both page
-  // bodies are lazy-loaded. Measured ~724.8 KiB after #5143 (per-repo
-  // freshness verdict): the freshness UI itself (adapter, chip, stage
-  // checklist) is fully lazy-loaded off RepositoriesPage.tsx and
-  // RepoSourcePage.tsx (mirrors OperationsLiveBoard), and its demo fixture is
-  // dynamically imported from demoClient.ts rather than statically, so none
-  // of that code lands here -- the ~0.8 KiB growth is only the two new
-  // `lazy(() => import(...))` + `Suspense` call sites and the small demo
-  // dispatch branch, which cannot shrink further without dropping a required
-  // integration point. Measured ~708.2 KiB after #5139 (chunk headroom): the
-  // eager demo-mode dispatch table (demoClient.ts's former demoResponse())
-  // and the remaining per-surface demo fixture bodies (cloud/IaC, impact,
-  // CI/CD, supply-chain, operations) were moved to demoRouter.ts and
-  // per-surface fixture modules, all dynamically imported on the first demo
-  // request rather than statically, dropping ~17 KiB of demo-only payload
-  // that a live (non-demo) session never needed. Restores real headroom
-  // (~17.8 KiB) after #5140/#5150 pushed the prior measurement to within 51
-  // bytes of budget. Budget keeps a deliberate margin over that.
+  // Main entry chunk: app shell, router, and the Atlas workspace that loads
+  // eagerly. The other v2 workspaces (services, repositories, security,
+  // infra, system) are code-split with React.lazy, so they arrive as their
+  // own async chunks rather than landing here. Measured ~331.5 KiB in the
+  // current v2 build; the budget keeps deliberate headroom over that.
   main: 726 * KIB,
   // React/runtime vendor (react, react-dom, react-router). Stable, cached
-  // across deploys via its own manualChunk. Measured ~49 KiB.
+  // across deploys via its own manualChunk. Measured ~4.2 KiB in the
+  // current v2 build (most of react-dom lands in the main entry by design;
+  // see vite.config.ts).
   "react-vendor": 120 * KIB,
-  // d3 (force simulation + scales/shapes) used only by the lazy workspace and
-  // relationship views. Split into its own vendor chunk, loaded on demand with
-  // the workspace route. Measured ~110 KiB.
+  // d3 vendor chunk if a future view reintroduces d3. No d3 chunk is emitted
+  // by the current v2 build; the budget stays as a cap if one returns.
   d3: 200 * KIB,
   // lucide-react icon set, split into its own chunk for cache stability.
-  // Measured ~20 KiB.
+  // Measured ~18.2 KiB in the current v2 build.
   icons: 80 * KIB,
-  // Lazy diagram/graph feature libraries. Large by nature; never on first load.
+  // Lazy diagram/graph feature libraries. None are emitted by the current
+  // v2 build; these budgets stay as caps so reintroducing one cannot land
+  // silently on the first-load path. Large by nature; never on first load.
   mermaid: 900 * KIB,
   cytoscape: 700 * KIB,
   wardley: 900 * KIB,
   katex: 400 * KIB,
-  // Mermaid 13 emits ELK as an optional layout engine. It is requested only
-  // for explicit ELK diagrams; the aggregate cap prevents duplicate chunks
-  // from multiplying the exception.
+  // Optional ELK layout engine, requested only for explicit ELK diagrams;
+  // the aggregate cap prevents duplicate chunks from multiplying the
+  // exception. Not emitted by the current v2 build.
   elk: 1500 * KIB,
 };
 

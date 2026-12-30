@@ -27,8 +27,7 @@ const consoleRatchetBaseline = JSON.parse(
 
 export default tseslint.config(
   {
-    // Paths ESLint never touches. Build outputs, vendor, generated, and the
-    // frozen prototype reference implementation.
+    // Paths ESLint never touches. Build outputs, vendor, and generated files.
     ignores: [
       "**/node_modules/**",
       "**/dist/**",
@@ -36,12 +35,6 @@ export default tseslint.config(
       "**/*.d.ts",
       "**/*.d.mts",
       "**/*.d.cts",
-      // prototype is a frozen, hand-rolled React reference
-      // implementation kept around for design comparison. It is plain
-      // JS/JSX outside any tsconfig project, so type-aware rules cannot
-      // load parser services against it. Leaving it untouched is the
-      // whole point of the folder; lint only the shipped surface.
-      "prototype/**",
       // e2e is its own sub-project with its own tsconfig and
       // typecheck gate (`npm run e2e:typecheck`). Adding it to the
       // type-aware ESLint pass would either require dragging that tsconfig

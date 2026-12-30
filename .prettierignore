@@ -18,7 +18,6 @@
 vite.config.ts
 package-lock.json
 .eslintcache
-prototype/**
 # Generated console contract wire types: byte-pinned to the served OpenAPI
 # snapshot by homeContracts.test.ts ("keeps the generated wire types in step"),
 # so Prettier must not reformat them.

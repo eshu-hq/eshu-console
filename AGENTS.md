@@ -50,8 +50,7 @@ once per host): `npm run e2e:mock`, `npm run verify:test`, `npm run a11y`.
 - TypeScript 6.x: `typescript-eslint` 8.x supports `<6.1` only, so the repo
   pins `^6.0.3`. Do not bump to 7.x without a compatible `typescript-eslint`.
 - Prettier owns formatting; ESLint must not fight it (`eslint-config-prettier`
-  stays last). `prototype/` is frozen reference material — never reformat or
-  lint it.
+  stays last).
 - `src/api/` is the transport/data layer: no imports from `src/components/`,
   `src/features/`, or `src/pages/` (enforced by `import/no-restricted-paths`).
 - Feature workspaces under `src/features/` forbid raw `useEffect`/`setTimeout`/

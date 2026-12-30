@@ -30,4 +30,9 @@ describe("eslint.config.js v2 layer and raw-effect guards", () => {
       ]),
     );
   });
+
+  it("does not ignore a removed prototype tree", () => {
+    const ignoreBlock = config.find((entry) => Array.isArray(entry.ignores));
+    expect(ignoreBlock?.ignores).not.toContain("prototype/**");
+  });
 });

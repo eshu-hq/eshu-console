@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
+import type { WorkspaceId } from "../appRoutePaths";
 import { SYNTHETIC_FLEET } from "./realShapeFixtures";
 
-export type NodeLayer = "service" | "repo" | "cloud" | "security" | "incident";
+export type { WorkspaceId };
 
-export type WorkspaceId = "atlas" | "services" | "security" | "infra" | "operations" | "system";
+export type NodeLayer = "service" | "repo" | "cloud" | "security" | "incident";
 
 export type TruthLevel = "exact" | "partial" | "not_observed";
 

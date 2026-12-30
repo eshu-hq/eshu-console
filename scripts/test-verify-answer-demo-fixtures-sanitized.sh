@@ -1,19 +1,17 @@
 #!/usr/bin/env bash
 #
 # test-verify-answer-demo-fixtures-sanitized.sh -- mirror test for
-# verify-answer-demo-fixtures-sanitized.sh (ported from eshu@f9521eed58,
-# #7918).
+# verify-answer-demo-fixtures-sanitized.sh.
 #
-# Seeds each scrubber pattern arm in a throwaway repo and pins the widened
-# target list: a real-name fixture fails in every covered directory, while
-# the generic same-shape replacements stay green.
+# Seeds each scrubber pattern arm in a throwaway repo and pins the target
+# list: a forbidden fixture fails in every covered directory, while the
+# generic same-shape replacements stay green. All seeded tokens are
+# public-safe synthetic examples; no real private identifier is needed to
+# prove the gate has teeth.
 #
-# Standalone-repo port notes: the monorepo seeded apps/console/src and
-# apps/console/prototype; here the repo root IS the console, so seeds use
-# src and prototype. The monorepo's gates-02.yaml trigger-sync section is
-# replaced by a wiring check that .github/workflows/ci.yml references both
-# this mirror and the gate (so a renamed script cannot silently lose CI
-# selection) and that package.json exposes both as npm scripts.
+# The wiring check at the end asserts .github/workflows/ci.yml references
+# both this mirror and the gate (so a renamed script cannot silently lose
+# CI selection) and that package.json exposes both as npm scripts.
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "$0")" && pwd)"
@@ -31,7 +29,7 @@ cleanup() {
 trap cleanup EXIT
 
 check() {
-  # $1 = case name, $2 = expected exit (0|1), $3 = actual exit
+  # $1 = case name, $2 = expected exit (0|1|2), $3 = actual exit
   if [ "$2" != "$3" ]; then
     printf 'FAIL %s: exit=%s want=%s\n' "$1" "$3" "$2" >&2
     failures=$((failures + 1))
@@ -42,11 +40,10 @@ check() {
 
 gate_targets() {
   # The gate script's scan targets, one per line, parsed from its targets
-  # array so this skeleton cannot drift from the gate (#7918 P2): adding a
-  # target to the gate without updating this mirror changes the parse output
-  # the skeleton is built from, never a hardcoded list. Only lines starting
-  # with optional whitespace plus a quote are target lines: a future comment
-  # containing quotes must not inject a phantom skeleton target.
+  # array so this skeleton cannot drift from the gate: adding a target to
+  # the gate without updating this mirror changes the parse output the
+  # skeleton is built from, never a hardcoded list. Only lines starting
+  # with optional whitespace plus a quote are target lines.
   sed -n '/^targets=(/,/^)/p' "$gate" | rg '^[[:space:]]*"' | rg -o '"[^"]+"' | tr -d '"'
 }
 
@@ -71,9 +68,9 @@ new_repo() {
     esac
   done < <(gate_targets)
   # An empty parse (gate format drift) must fail loudly, never seed silently:
-  # the prototype directory target anchors the parse output.
-  if [ ! -d "$dir/prototype" ]; then
-    printf 'FAIL skeleton: prototype missing, gate targets parse changed\n' >&2
+  # the src directory target anchors the parse output.
+  if [ ! -d "$dir/src" ]; then
+    printf 'FAIL skeleton: src missing, gate targets parse changed\n' >&2
     return 1
   fi
   printf '%s\n' "$dir"
@@ -88,7 +85,7 @@ seed() {
 }
 
 run_gate() {
-  # $1 = repo dir.
+  # $1 = repo dir. Extra env may be exported by the caller.
   local rc
   set +e
   ESHU_FIXTURE_SCRUBBER_ROOT="$1" bash "$gate" >/dev/null 2>&1
@@ -99,109 +96,54 @@ run_gate() {
 
 # 1. RED: the api-node- convention name in a covered console fixture.
 repo="$(new_repo)"
-seed "$repo" src/api/fixture.test.ts 'label: "api-node-boats",'
+seed "$repo" src/api/fixture.test.ts 'label: "api-node-acme-example",'
 check "api-node- name under src is RED" 1 "$(run_gate "$repo")"
 
-# 2. RED: the same name in prototype.
-repo="$(new_repo)"
-seed "$repo" prototype/packet.test.ts '"service_name": "api-node-boats",'
-check "api-node- name under prototype is RED" 1 "$(run_gate "$repo")"
-
-# 3. RED: a machine user path in a covered fixture.
+# 2. RED: a machine user path in a covered fixture.
 repo="$(new_repo)"
 seed "$repo" src/e2e/route.test.ts 'url: "http://localhost/@fs/Users/operator/tree/node_modules/vite/env.mjs",'
 check "/Users/ path under src is RED" 1 "$(run_gate "$repo")"
 
-# 4. RED: the environment-token arm still applies inside fixture trees. The
-# token is assembled at runtime: this mirror's own added lines must not
-# carry the literal (the identifier gate scans added lines).
-env_prefix="ops-"
+# 3. RED: the synthetic private-tenant example token.
 repo="$(new_repo)"
-seed "$repo" prototype/story.test.ts "// measured on ${env_prefix}qa in staging"
-check "environment token under prototype is RED" 1 "$(run_gate "$repo")"
+seed "$repo" src/api/fixture.test.ts 'label: "example-private-tenant",'
+check "example-private-tenant under src is RED" 1 "$(run_gate "$repo")"
 
-# 5. RED: the TF__XX environment-token arm. Assembled at runtime like # 4.
-tf_a="TF__"
-tf_b="AB"
+# 4. RED: the synthetic internal-organization example token.
 repo="$(new_repo)"
-seed "$repo" src/api/fixture.test.ts "label: \"${tf_a}${tf_b} token\","
+seed "$repo" src/api/fixture.test.ts 'label: "acme-corp-internal",'
+check "acme-corp-internal under src is RED" 1 "$(run_gate "$repo")"
+
+# 5. RED: the TF__XX generic environment-token shape.
+repo="$(new_repo)"
+seed "$repo" src/api/fixture.test.ts 'label: "TF__AB token",'
 check "TF__XX token under src is RED" 1 "$(run_gate "$repo")"
 
-# 6. RED: the @scope/ organization-scope arm. Assembled at runtime like # 4.
-scope_a="@ab"
-scope_b="c/pkg"
+# 6. RED: the @scope/ package-scope shape.
 repo="$(new_repo)"
-seed "$repo" src/api/fixture.test.ts "dep: \"${scope_a}${scope_b}\","
+seed "$repo" src/api/fixture.test.ts 'dep: "@abc/pkg",'
 check "@scope/ package under src is RED" 1 "$(run_gate "$repo")"
 
-# 7. RED: the mixed-case joined-name arm (first word capitalized, second any
-# case). Assembled at runtime like # 4; only this arm matches the token.
-mix_a="Op"
-mix_b="sqa"
+# 7. RED: an external denylist entry supplied outside git.
 repo="$(new_repo)"
-seed "$repo" prototype/story.test.ts "measured on ${mix_a}${mix_b} in staging"
-check "mixed-case joined name under prototype is RED" 1 "$(run_gate "$repo")"
+seed "$repo" src/api/fixture.test.ts 'label: "secret-tenant-xyz-123",'
+denylist="$(mktemp)"
+printf '%s\n' "$denylist" >>"$tmp_list"
+printf '%s\n' '# synthetic denylist for the mirror test' 'secret-tenant-xyz-123' >"$denylist"
+check "external denylist token under src is RED" 1 "$(ESHU_PRIVATE_IDENTIFIER_DENYLIST_FILE="$denylist" run_gate "$repo")"
 
-# 8. RED: the tail-capital joined-name arm (lowercase first word, capital in
-# the second). Assembled at runtime like # 4; only this arm matches.
-tail_a="ops"
-tail_b="Qa"
-repo="$(new_repo)"
-seed "$repo" prototype/story.test.ts "measured on ${tail_a}${tail_b} in staging"
-check "tail-capital joined name under prototype is RED" 1 "$(run_gate "$repo")"
+# 8. GREEN: the same custom token is not flagged when no denylist is set,
+# proving the committed gate stays public-safe by default.
+check "custom token without denylist is GREEN" 0 "$(run_gate "$repo")"
 
-# 9. RED: the all-lowercase joined-name arm with no hyphen before it.
-# Assembled at runtime like # 4; only this arm matches the token.
-lo_a="op"
-lo_b="sqa"
+# 9. Fail closed: a denylist path that is set but unreadable exits 2.
 repo="$(new_repo)"
-seed "$repo" prototype/story.test.ts "measured on demo ${lo_a}${lo_b} here"
-check "lowercase joined name under prototype is RED" 1 "$(run_gate "$repo")"
+seed "$repo" src/api/fixture.test.ts 'label: "example-shop",'
+check "unreadable denylist exits 2" 2 "$(ESHU_PRIVATE_IDENTIFIER_DENYLIST_FILE="$repo/no-such-denylist.txt" run_gate "$repo")"
 
-# 10. RED: the hyphenated joined-name arm where the hyphen does not follow
-# a digit. Assembled at runtime like # 4; only this arm matches.
-h2_a="pre-op"
-h2_b="sqa!"
+# 10. RED: the diagnostic names the offending path.
 repo="$(new_repo)"
-seed "$repo" prototype/story.test.ts "measured on ${h2_a}${h2_b} in staging"
-check "hyphenated joined name under prototype is RED" 1 "$(run_gate "$repo")"
-
-# 11. RED: the digit-hyphen joined-name arm with a non-hyphen trailer (the
-# ledger hyphen-trailer spelling stays green by carve-out). Assembled at
-# runtime like # 4; only this arm matches.
-h3_a="1-op"
-h3_b="sqa!"
-repo="$(new_repo)"
-seed "$repo" prototype/story.test.ts "measured on run ${h3_a}${h3_b} in staging"
-check "digit-hyphen joined name under prototype is RED" 1 "$(run_gate "$repo")"
-
-# 12. RED: the letter-plus-digits-hyphen joined-name arm. Assembled at
-# runtime like # 4; only this arm matches the token.
-h4_a="s3-op"
-h4_b="sqa-logs"
-repo="$(new_repo)"
-seed "$repo" prototype/story.test.ts "measured on ${h4_a}${h4_b} in staging"
-check "letter-digits-hyphen joined name under prototype is RED" 1 "$(run_gate "$repo")"
-
-# 13. RED: the environment-prefix arm. Assembled at runtime like # 4.
-bg_a="bg-"
-bg_b="prod"
-repo="$(new_repo)"
-seed "$repo" src/api/fixture.test.ts "region ${bg_a}${bg_b} ready"
-check "environment prefix under src is RED" 1 "$(run_gate "$repo")"
-
-# 14. RED: the organization-name arm. Assembled at runtime like # 4 so the
-# name never appears as a contiguous string in this mirror.
-org_a="boa"
-org_b="tsgr"
-org_c="oup"
-repo="$(new_repo)"
-seed "$repo" src/api/fixture.test.ts "vendor ${org_a}${org_b}${org_c} runner"
-check "organization name under src is RED" 1 "$(run_gate "$repo")"
-
-# 15. RED: the diagnostic names the offending path.
-repo="$(new_repo)"
-seed "$repo" src/api/fixture.test.ts 'label: "api-node-boats",'
+seed "$repo" src/api/fixture.test.ts 'label: "api-node-acme-example",'
 set +e
 out="$(ESHU_FIXTURE_SCRUBBER_ROOT="$repo" bash "$gate" 2>&1)"
 rc=$?
@@ -212,31 +154,28 @@ case "$out" in
   *) printf 'FAIL diagnostic names the offending path: got %q\n' "$out" >&2; failures=$((failures + 1)) ;;
 esac
 
-# 16. GREEN: the generic same-shape replacements stay green.
+# 11. GREEN: the generic same-shape replacements stay green.
 repo="$(new_repo)"
 seed "$repo" src/api/fixture.test.ts 'label: "api-demo-shop",' 'label: "iac-eks-gitops",' 'label: "terraform-stack-demo",'
 seed "$repo" src/components/list.test.tsx 'node("viznode:source", "api-demo-shop", "source_repository");' 'node("viznode:target", "buyer-web", "workload");'
 seed "$repo" src/e2e/route.test.ts 'url: "http://localhost/@fs/home/demo/fixture-worktree/node_modules/vite/env.mjs",'
-seed "$repo" prototype/packet.test.ts '"service_id": "workload:api-demo-shop",'
-seed "$repo" prototype/story.test.ts '"source_repo_name": "iac-eks-gitops",'
+seed "$repo" src/api/packet.test.ts '"service_id": "workload:api-demo-shop",'
+seed "$repo" src/api/story.test.ts '"source_repo_name": "iac-eks-gitops",'
 check "generic same-shape replacements are GREEN" 0 "$(run_gate "$repo")"
 
-# 17. GREEN: a clean tree passes.
+# 12. GREEN: a clean tree passes.
 repo="$(new_repo)"
 seed "$repo" src/api/fixture.test.ts 'label: "example-shop",'
 check "clean tree is GREEN" 0 "$(run_gate "$repo")"
 
-# 18. Fail closed: a missing target errors (exit 2), never passes.
+# 13. Fail closed: a missing target errors (exit 2), never passes.
 repo="$(mktemp -d)"
 printf '%s\n' "$repo" >>"$tmp_list"
-seed "$repo" src/api/fixture.test.ts 'label: "example-shop",'
 check "missing target directory exits 2" 2 "$(run_gate "$repo")"
 
-# 19. SYNC: both the gate and this mirror are referenced by the CI workflow,
+# 14. SYNC: both the gate and this mirror are referenced by the CI workflow,
 # so a renamed script cannot silently lose CI selection, and both are
-# exposed as npm scripts for local runs. (The monorepo checked
-# gates-02.yaml triggers instead; this standalone repo has no gate
-# registry, so the workflow file is the selection surface.)
+# exposed as npm scripts for local runs.
 ci_yaml="${script_dir}/../.github/workflows/ci.yml"
 pkg_json="${script_dir}/../package.json"
 sync_failures=0
