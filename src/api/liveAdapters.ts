@@ -209,16 +209,38 @@ export function normalizeServiceStory(
   const lanes = asArr(d.deployment_lanes).map((l) => asMap(l));
   const envMap = new Map<string, ServiceEnvironmentRow>();
   for (const lane of lanes) {
-    const laneName = asStr(lane.lane || lane.kind || lane.name, "runtime");
-    const runtime = asStr(lane.runtime || lane.platform, laneName);
+    const rawLaneType = asStr(lane.lane_type || lane.lane || lane.kind || lane.name, "runtime");
+    const laneName =
+      rawLaneType === "ecs_terraform"
+        ? "ECS / Terraform"
+        : rawLaneType === "k8s_gitops"
+          ? "K8s / GitOps"
+          : rawLaneType;
+    const platforms = asArr(lane.runtime_platforms)
+      .map((p) => asStr(p))
+      .filter(Boolean);
+    const platformKinds = asArr(lane.platform_kinds)
+      .map((p) => asStr(p))
+      .filter(Boolean);
+    const runtime =
+      platforms.join(", ") ||
+      platformKinds.join(", ") ||
+      asStr(lane.runtime || lane.platform, laneName);
+    const isK8s =
+      rawLaneType.includes("k8s") || platformKinds.some((k) => k.toLowerCase().includes("kuber"));
     for (const envVal of asArr(lane.environments)) {
       const env = asStr(envVal);
       if (!env) continue;
       const prev = envMap.get(env);
       if (prev) {
+        const mergedLane = prev.lane.includes(laneName) ? prev.lane : `${prev.lane} + ${laneName}`;
+        const mergedRuntime = prev.runtimeOrEndpoint.includes(runtime)
+          ? prev.runtimeOrEndpoint
+          : `${prev.runtimeOrEndpoint} · ${runtime}`;
         envMap.set(env, {
           ...prev,
-          lane: `${prev.lane} + ${laneName}`,
+          lane: mergedLane,
+          runtimeOrEndpoint: mergedRuntime,
           mode: "Hybrid",
         });
       } else {
@@ -227,8 +249,8 @@ export function normalizeServiceStory(
           lane: laneName,
           runtimeOrEndpoint: runtime,
           legacyWarning: /node1[024]/i.test(runtime) ? "Legacy Runtime" : undefined,
-          securityStatus: laneName.includes("k8s") ? "Live K8s" : "Observed",
-          securityTone: laneName.includes("k8s") ? "proven" : "neutral",
+          securityStatus: isK8s ? "Live K8s" : "Observed",
+          securityTone: isK8s ? "proven" : "neutral",
           mode: "Active",
         });
       }
@@ -275,8 +297,8 @@ export function normalizeServiceStory(
     };
   });
 
+  const seenUncorrelated = new Set<string>();
   const uncorrelated = asArr(d.uncorrelated_cloud_resources)
-    .slice(0, 10)
     .map((item) => {
       const m = asMap(item);
       return {
@@ -285,15 +307,27 @@ export function normalizeServiceStory(
         region: asStr(m.region, "unknown"),
         reason: asStr(m.reason, "No IaC ownership link observed"),
       };
-    });
+    })
+    .filter((row) => {
+      const dedupeKey = `${row.type}|${row.name}|${row.region}`;
+      if (seenUncorrelated.has(dedupeKey)) return false;
+      seenUncorrelated.add(dedupeKey);
+      return true;
+    })
+    .slice(0, 10);
 
+  const depOverview = asMap(d.deployment_overview);
   const serviceName = asStr(ident.service_name || d.service_name, fallbackId);
   const serviceId = asStr(ident.service_id, fallbackId);
   const repoId = asStr(ident.repo_id, "");
   const repoName = asStr(ident.repo_name, serviceName);
-  const hostnames = asArr(d.hostnames)
-    .map((h) => asStr(h))
+  const rawHostnames = asArr(d.hostnames)
+    .map((h) => (typeof h === "string" ? asStr(h) : asStr(asMap(h).hostname)))
     .filter(Boolean);
+  const entrypointHostnames = asArr(d.entrypoints)
+    .map((e) => asStr(asMap(e).target))
+    .filter(Boolean);
+  const hostnames = [...new Set([...rawHostnames, ...entrypointHostnames])];
   const tlsState =
     asStr(ingress.tls_termination).toLowerCase() === "proven" ? "proven" : "unproven";
   const wafState = asStr(ingress.waf_coverage).toLowerCase() === "proven" ? "proven" : "unproven";
@@ -326,7 +360,7 @@ export function normalizeServiceStory(
       entityCount: 0,
       languageCount: 0,
       apiSpecCount: asArr(apiSurface.spec_paths).length,
-      deliveryPaths: 0,
+      deliveryPaths: asNum(depOverview.delivery_path_count),
     },
     hostnames,
     ingressPosture: {

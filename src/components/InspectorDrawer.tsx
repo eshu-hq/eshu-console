@@ -2,6 +2,7 @@ import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react
 import { ArrowRight, CheckCircle2, AlertTriangle, ExternalLink } from "lucide-react";
 import type React from "react";
 
+import type { LiveAtlasFleetSecurity } from "../api/liveWorkspaces";
 import {
   CORRELATION_BRIDGES,
   FLEET_TRUTH,
@@ -11,6 +12,8 @@ import {
 } from "../data/mockGraph";
 
 interface Props {
+  readonly dataMode?: "live" | "fixtures";
+  readonly liveFleetSecurity?: LiveAtlasFleetSecurity | null;
   readonly node: GraphNode;
   readonly nodes: readonly GraphNode[];
   readonly edges: readonly GraphEdge[];
@@ -20,6 +23,8 @@ interface Props {
 }
 
 export function InspectorDrawer({
+  dataMode = "fixtures",
+  liveFleetSecurity = null,
   node,
   nodes,
   edges,
@@ -27,6 +32,7 @@ export function InspectorDrawer({
   onFocusGraph,
   onSelectNode,
 }: Props): React.JSX.Element {
+  const isLive = dataMode === "live";
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   const relatedEdges = edges.filter((e) => e.source === node.id || e.target === node.id);
 
@@ -196,10 +202,13 @@ export function InspectorDrawer({
               <span>{node.rawFindings.toLocaleString()}</span>
             </div>
             <div className="kv-row">
-              <span>Fleet Proven vs Raw</span>
+              <span>{isLive ? "Fleet Affected vs Total Code" : "Fleet Proven vs Raw"}</span>
               <span>
-                {FLEET_TRUTH.provenServiceCves} proven /{" "}
-                {FLEET_TRUTH.rawPackageFindings.toLocaleString()} raw
+                {isLive
+                  ? liveFleetSecurity
+                    ? `${liveFleetSecurity.affectedCodeCves.toLocaleString()} affected / ${liveFleetSecurity.codeTotalFindings.toLocaleString()} total`
+                    : "Loading live posture…"
+                  : `${FLEET_TRUTH.provenServiceCves} proven / ${FLEET_TRUTH.rawPackageFindings.toLocaleString()} raw`}
               </span>
             </div>
             <p
@@ -211,39 +220,86 @@ export function InspectorDrawer({
               }}
             >
               Unlike the legacy console, ruled-out findings (
-              {FLEET_TRUTH.ruledOutFindings.toLocaleString()}) are never summed into "urgent
-              vulnerabilities affecting software we run."
+              {isLive
+                ? liveFleetSecurity
+                  ? liveFleetSecurity.codeRuledOut.toLocaleString()
+                  : "—"
+                : FLEET_TRUTH.ruledOutFindings.toLocaleString()}
+              ) are never summed into "urgent vulnerabilities affecting software we run."
             </p>
           </div>
 
           <h2 className="section-label">Correlation Bridges</h2>
           <div className="card">
-            {CORRELATION_BRIDGES.map((b) => {
-              const pct = b.total > 0 ? Math.round((b.matched / b.total) * 100) : 0;
-              return (
-                <div key={b.id} style={{ marginBottom: 10 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11.5 }}>
-                    <span style={{ color: "var(--text-muted)" }}>{b.label}</span>
-                    <span
-                      className="mono"
-                      style={{ color: pct === 0 ? "var(--amber)" : "var(--text)" }}
-                    >
-                      {pct}% ({b.matched}/{b.total})
-                    </span>
-                  </div>
-                  <div className="bridge-bar-bg">
-                    <div
-                      className="bridge-bar-fill"
-                      style={{
-                        width: `${Math.max(pct, pct > 0 ? 4 : 0)}%`,
-                        background:
-                          pct >= 70 ? "var(--emerald)" : pct > 0 ? "var(--amber)" : "var(--rose)",
-                      }}
-                    />
-                  </div>
+            {isLive ? (
+              liveFleetSecurity && liveFleetSecurity.correlationCoverage.length > 0 ? (
+                liveFleetSecurity.correlationCoverage.map((b) => {
+                  const pct = b.pct ?? 0;
+                  return (
+                    <div key={b.label} style={{ marginBottom: 10 }}>
+                      <div
+                        style={{ display: "flex", justifyContent: "space-between", fontSize: 11.5 }}
+                      >
+                        <span style={{ color: "var(--text-muted)" }}>{b.label}</span>
+                        <span
+                          className="mono"
+                          style={{ color: b.pct === null ? "var(--amber)" : "var(--text)" }}
+                        >
+                          {b.pct !== null ? `${b.pct}% (${b.detail})` : b.detail}
+                        </span>
+                      </div>
+                      <div className="bridge-bar-bg">
+                        <div
+                          className="bridge-bar-fill"
+                          style={{
+                            width: `${Math.max(pct, pct > 0 ? 4 : 0)}%`,
+                            background:
+                              b.tone === "emerald"
+                                ? "var(--emerald)"
+                                : b.tone === "amber"
+                                  ? "var(--amber)"
+                                  : "var(--rose)",
+                          }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })
+              ) : (
+                <div style={{ fontSize: 11.5, color: "var(--text-subtle)" }}>
+                  Live correlation bridge coverage loading from /api/v0/security/posture…
                 </div>
-              );
-            })}
+              )
+            ) : (
+              CORRELATION_BRIDGES.map((b) => {
+                const pct = b.total > 0 ? Math.round((b.matched / b.total) * 100) : 0;
+                return (
+                  <div key={b.id} style={{ marginBottom: 10 }}>
+                    <div
+                      style={{ display: "flex", justifyContent: "space-between", fontSize: 11.5 }}
+                    >
+                      <span style={{ color: "var(--text-muted)" }}>{b.label}</span>
+                      <span
+                        className="mono"
+                        style={{ color: pct === 0 ? "var(--amber)" : "var(--text)" }}
+                      >
+                        {pct}% ({b.matched}/{b.total})
+                      </span>
+                    </div>
+                    <div className="bridge-bar-bg">
+                      <div
+                        className="bridge-bar-fill"
+                        style={{
+                          width: `${Math.max(pct, pct > 0 ? 4 : 0)}%`,
+                          background:
+                            pct >= 70 ? "var(--emerald)" : pct > 0 ? "var(--amber)" : "var(--rose)",
+                        }}
+                      />
+                    </div>
+                  </div>
+                );
+              })
+            )}
           </div>
         </TabsPanel>
 
@@ -255,8 +311,8 @@ export function InspectorDrawer({
               <span>{node.truthLevel}</span>
             </div>
             <div className="kv-row">
-              <span>truth.freshness</span>
-              <span>{FLEET_TRUTH.freshnessSeconds}s ago</span>
+              <span>{isLive ? "data.source" : "truth.freshness"}</span>
+              <span>{isLive ? "Live /eshu-api" : `${FLEET_TRUTH.freshnessSeconds}s ago`}</span>
             </div>
             <div className="kv-row">
               <span>query.latency_ms</span>
@@ -268,28 +324,32 @@ export function InspectorDrawer({
             </div>
           </div>
 
-          <h2 className="section-label">Tracked Backend Fixes (Filed Today)</h2>
-          <div className="card">
-            {FLEET_TRUTH.trackedIssues.map((iss) => (
-              <div key={`${iss.repo}${iss.id}`} className="prov-row">
-                <div>
-                  <div className="mono" style={{ fontSize: 11, color: "var(--cyan)" }}>
-                    {iss.repo}
-                    {iss.id}
+          {!isLive ? (
+            <>
+              <h2 className="section-label">Tracked Backend Fixes (Filed Today)</h2>
+              <div className="card">
+                {FLEET_TRUTH.trackedIssues.map((iss) => (
+                  <div key={`${iss.repo}${iss.id}`} className="prov-row">
+                    <div>
+                      <div className="mono" style={{ fontSize: 11, color: "var(--cyan)" }}>
+                        {iss.repo}
+                        {iss.id}
+                      </div>
+                      <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 2 }}>
+                        {iss.title}
+                      </div>
+                    </div>
+                    <ExternalLink size={12} color="#71717a" />
                   </div>
-                  <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 2 }}>
-                    {iss.title}
-                  </div>
-                </div>
-                <ExternalLink size={12} color="#71717a" />
+                ))}
               </div>
-            ))}
-          </div>
+            </>
+          ) : null}
         </TabsPanel>
       </Tabs>
 
       <div className="inspector-foot">
-        <span>Freshness: {FLEET_TRUTH.freshnessSeconds}s ago</span>
+        <span>{isLive ? "Live /eshu-api" : `Freshness: ${FLEET_TRUTH.freshnessSeconds}s ago`}</span>
         <span>
           {node.latencyMs}ms · {relatedEdges.length} edges
         </span>

@@ -5,6 +5,7 @@ import { gunzipSync } from "node:zlib";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { normalizeServiceStory } from "./liveAdapters";
 import {
   fetchLiveAtlasGraph,
   fetchLiveCveCorrelation,
@@ -244,7 +245,12 @@ describe("liveWorkspaces OpenAPI payload adapters", () => {
             security_alerts: [{ provider: "dependabot", state: "open" }],
             containers_and_sboms: { container_images: [{}], sbom_attachments: [] },
             cloud_runtime: [{ source_service: "inspector2" }],
-            blast_radius: [{ host_id: "i-abc", risk_score: 80, account_name: "prod" }],
+            blast_radius: [
+              {
+                host: { resource_id: "i-live-blast-1", account_name: "prod-core" },
+                risk_score: 80,
+              },
+            ],
             missing_bridges: [
               { stage: "sbom", code: "no_sbom_attachment", detail: "Missing SBOM" },
             ],
@@ -279,7 +285,15 @@ describe("liveWorkspaces OpenAPI payload adapters", () => {
               k8s_workload_linked_pct: 10,
               sbom_coverage_pct: 0,
               dependabot_matched_pct: null,
-              observed_counts: {},
+              observed_counts: {
+                container_images_exact_digest: 95,
+                container_images_total: 100,
+                cloud_resources_iac_owned: 40,
+                cloud_resources_total: 100,
+                k8s_workloads_linked: 10,
+                k8s_workloads_total: 100,
+                sbom_attached_distinct_digests: 0,
+              },
             },
           });
         }
@@ -395,6 +409,14 @@ describe("liveWorkspaces OpenAPI payload adapters", () => {
             images: [{ id: "img-1", repository: "payments", tag: "v1", digest: "sha256:abc" }],
           });
         }
+        if (url.includes("/cloud/resources/summary")) {
+          return jsonResponse({
+            groups: [
+              { key: "aws_ssm_parameter", count: 90 },
+              { key: "cloudflare_dns_record", count: 25 },
+            ],
+          });
+        }
         if (url.includes("/replatforming/posture")) {
           return jsonResponse({
             target_cloud: "gcp",
@@ -425,11 +447,20 @@ describe("liveWorkspaces OpenAPI payload adapters", () => {
           return jsonResponse({
             readiness: [
               {
-                collector_kind: "git",
-                display_name: "GitHub",
+                collector_kind: "aws_cloud",
+                instance_id: "aws-prod-east",
+                display_name: "AWS Cloud",
                 promotion_state: "live",
                 health: "healthy",
                 observation_count: 50,
+              },
+              {
+                collector_kind: "aws_cloud",
+                instance_id: "aws-qa-west",
+                display_name: "AWS Cloud",
+                promotion_state: "live",
+                health: "healthy",
+                observation_count: 20,
               },
             ],
           });
@@ -485,20 +516,58 @@ describe("liveWorkspaces OpenAPI payload adapters", () => {
       internetEgress: 1,
     });
 
+    expect(sec.data?.model.posture.correlationCoverage[0]?.detail).toBe("95 / 100");
+    expect(sec.data?.model.posture.correlationCoverage[1]?.detail).toBe("40 / 100");
+    expect(sec.data?.model.posture.correlationCoverage[2]?.detail).toBe("10 / 100");
+
     const corr = await fetchLiveCveCorrelation("CVE-2026-1234");
     expect(corr.data?.correlatesCodeAndCloud).toBe(true);
+    expect(corr.data?.blastRadiusHost.hostId).toBe("i-live-blast-1");
     expect(corr.data?.missingBridges[0]?.code).toBe("no_sbom_attachment");
 
     const infra = await fetchLiveInfraWorkbench();
     expect(infra.data?.model.totalK8sObjects).toBe(100);
     expect(infra.data?.replatformingSummary.iacCoveragePct).toBe(75);
+    expect(
+      infra.data?.model.cloudResources.find((r) => r.type === "cloudflare_dns_record")?.provider,
+    ).toBe("cloudflare");
 
     const sys = await fetchLiveSystemWorkbench();
-    expect(sys.data?.model.collectorsTotal).toBe(1);
+    expect(sys.data?.model.collectorsTotal).toBe(2);
+    expect(new Set(sys.data?.model.collectors.map((c) => c.id)).size).toBe(2);
+    expect(sys.data?.model.collectors[0]?.scope).toBe("aws-prod-east");
     expect(sys.data?.completenessState).toBe("complete");
     expect(sys.data?.activeWorkSource).toBe("postgres_queue");
     expect(sys.data?.onCallRows[0]?.responder).toBe("Dana Patel");
     expect(sys.data?.onCallRows[0]?.policy).toBe("EP-Override");
+
+    // Verify normalizeServiceStory handles OpenAPI object hostnames, deployment_lanes, and deduplicates cloud resources.
+    const story = normalizeServiceStory(
+      {
+        service_name: "live-orders",
+        hostnames: [{ hostname: "orders.live.example.com", environment: "prod" }],
+        deployment_overview: { delivery_path_count: 3 },
+        deployment_lanes: [
+          {
+            lane_type: "k8s_gitops",
+            environments: ["prod"],
+            runtime_platforms: ["eks-prod"],
+            platform_kinds: ["kubernetes"],
+          },
+        ],
+        uncorrelated_cloud_resources: [
+          { resource_type: "aws_ssm_parameter", name: "/cfg/db", region: "us-east-1" },
+          { resource_type: "aws_ssm_parameter", name: "/cfg/db", region: "us-east-1" },
+        ],
+      },
+      12,
+      "live-orders",
+    );
+    expect(story.hostnames).toEqual(["orders.live.example.com"]);
+    expect(story.stats.deliveryPaths).toBe(3);
+    expect(story.environments[0]?.lane).toBe("K8s / GitOps");
+    expect(story.environments[0]?.runtimeOrEndpoint).toBe("eks-prod");
+    expect(story.uncorrelatedCloudSamples).toHaveLength(1);
 
     // Non-leak invariant: normalized live models must contain zero synthetic fixture identifiers.
     const serialized = JSON.stringify({ cat, repos, repoDetail, sec, corr, infra, sys });

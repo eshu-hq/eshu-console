@@ -90,6 +90,9 @@ export function RepositoriesWorkspace({
       ...baseSelectedRepo,
       files: liveDetail.data.files,
       entities: liveDetail.data.entities,
+      apiSpecs: liveDetail.data.apiSpecs,
+      graphEdges: liveDetail.data.graphEdges,
+      deliveryPaths: liveDetail.data.deliveryPaths,
       languages: [...liveDetail.data.languages],
       framework: liveDetail.data.frameworks[0] ?? baseSelectedRepo.framework,
       workloads: liveDetail.data.workloads,
@@ -200,21 +203,25 @@ export function RepositoriesWorkspace({
             <Toggle pressed={onlyWorkloads} onPressedChange={setOnlyWorkloads} className="chip-btn">
               Has Workloads
             </Toggle>
-            <Toggle pressed={onlyCodeql} onPressedChange={setOnlyCodeql} className="chip-btn">
-              Has CodeQL Alerts
-            </Toggle>
-            <Toggle pressed={onlyOpenApi} onPressedChange={setOnlyOpenApi} className="chip-btn">
-              Has OpenAPI Specs
-            </Toggle>
+            {!isLive ? (
+              <>
+                <Toggle pressed={onlyCodeql} onPressedChange={setOnlyCodeql} className="chip-btn">
+                  Has CodeQL Alerts
+                </Toggle>
+                <Toggle pressed={onlyOpenApi} onPressedChange={setOnlyOpenApi} className="chip-btn">
+                  Has OpenAPI Specs
+                </Toggle>
+              </>
+            ) : null}
           </div>
 
           <table className="data-table">
             <thead>
               <tr>
                 <th>Repository</th>
-                <th>Framework / Lang</th>
+                <th>{isLive ? "Platform / Role" : "Framework / Lang"}</th>
                 <th>Workloads</th>
-                <th>Security</th>
+                {!isLive ? <th>Security</th> : null}
                 <th>Status</th>
               </tr>
             </thead>
@@ -237,16 +244,18 @@ export function RepositoriesWorkspace({
                   </td>
                   <td>{repo.framework}</td>
                   <td className="mono">{repo.workloads}</td>
-                  <td>
-                    <span className="pill warn">
-                      {repo.cves} CVEs · {repo.dependabot} Dep
-                    </span>
-                    {repo.codeql > 0 ? (
-                      <span className="pill rose" style={{ marginLeft: 5 }}>
-                        {repo.codeql} CodeQL
+                  {!isLive ? (
+                    <td>
+                      <span className="pill warn">
+                        {repo.cves} CVEs · {repo.dependabot} Dep
                       </span>
-                    ) : null}
-                  </td>
+                      {repo.codeql > 0 ? (
+                        <span className="pill rose" style={{ marginLeft: 5 }}>
+                          {repo.codeql} CodeQL
+                        </span>
+                      ) : null}
+                    </td>
+                  ) : null}
                   <td>
                     <span className="pill proven">{repo.status}</span>
                   </td>

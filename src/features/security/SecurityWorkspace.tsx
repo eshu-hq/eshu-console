@@ -293,21 +293,21 @@ ${activeCve.remediationCmd}
 
           <div className="split-60-40">
             <div>
-              <div className="panel-card">
+              <div className="panel-card" style={{ overflowX: "auto" }}>
                 <div className="panel-head">
                   <h2 className="panel-title">
                     Top Ranked Remediation Actions ({secData.topActions.length} candidates)
                   </h2>
                   <span className="pill">Score-ranked</span>
                 </div>
-                <table className="data-table">
+                <table className="data-table" style={{ tableLayout: "fixed" }}>
                   <thead>
                     <tr>
-                      <th>Rank</th>
+                      <th style={{ width: 46 }}>Rank</th>
                       <th>Action</th>
-                      <th>Score</th>
-                      <th>Impact</th>
-                      <th>Category</th>
+                      <th style={{ width: 102 }}>Score</th>
+                      <th style={{ width: 118 }}>Impact</th>
+                      <th style={{ width: 148 }}>Category</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -335,7 +335,14 @@ ${activeCve.remediationCmd}
                           }}
                         >
                           <td className="mono">#{a.rank}</td>
-                          <td className="mono" style={{ color: "var(--text)" }}>
+                          <td
+                            className="mono"
+                            style={{
+                              color: "var(--text)",
+                              overflowWrap: "anywhere",
+                              wordBreak: "break-word",
+                            }}
+                          >
                             {a.actionId}
                           </td>
                           <td>
@@ -345,7 +352,12 @@ ${activeCve.remediationCmd}
                           </td>
                           <td>{a.impactText}</td>
                           <td>
-                            <span className="pill">{a.category}</span>
+                            <span
+                              className="pill"
+                              style={{ maxWidth: "100%", whiteSpace: "normal" }}
+                            >
+                              {a.category}
+                            </span>
                           </td>
                         </tr>
                       );
@@ -677,7 +689,9 @@ ${activeCve.remediationCmd}
                 <div>
                   <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                     <h2 className="hero-title">{activeCve.cveId}</h2>
-                    <span className="pill">{activeCve.ghsaId}</span>
+                    {activeCve.ghsaId && activeCve.ghsaId !== activeCve.cveId ? (
+                      <span className="pill">{activeCve.ghsaId}</span>
+                    ) : null}
                     <span className="pill cyan">{activeCve.packageLabel}</span>
                   </div>
                   <div style={{ fontSize: 12, color: "var(--text-subtle)", marginTop: 6 }}>
@@ -733,24 +747,41 @@ ${activeCve.remediationCmd}
                   <div className="cve-col-title" style={{ color: "var(--blue)" }}>
                     3 · Containers &amp; SBOMs
                   </div>
-                  <div className="cve-box">
+                  <div
+                    className={`cve-box ${activeCve.containers.count === 0 ? "dashed-warn" : ""}`}
+                  >
                     <div style={{ fontWeight: 500 }}>{activeCve.containers.label}</div>
                     <div style={{ marginTop: 6 }}>
-                      <span className="pill proven">
-                        <CheckCircle2 size={11} /> Proven
-                      </span>
+                      {activeCve.containers.count > 0 ? (
+                        <span className="pill proven">
+                          <CheckCircle2 size={11} /> Proven
+                        </span>
+                      ) : (
+                        <span className="pill warn">
+                          <AlertTriangle size={11} /> Not observed
+                        </span>
+                      )}
                     </div>
                   </div>
-                  <div className="cve-box dashed-warn">
-                    <div style={{ fontWeight: 500, color: "#fde68a" }}>
+                  <div
+                    className={`cve-box ${activeCve.containers.sbomCount === 0 ? "dashed-warn" : ""}`}
+                  >
+                    <div
+                      style={{
+                        fontWeight: 500,
+                        color: activeCve.containers.sbomCount === 0 ? "#fde68a" : "var(--text)",
+                      }}
+                    >
                       {activeCve.containers.sbomCount} SBOM Attachments
                     </div>
-                    <div
-                      className="mono"
-                      style={{ fontSize: 10.5, color: "#fcd34d", marginTop: 4 }}
-                    >
-                      Missing Bridge: no_sbom_attachment
-                    </div>
+                    {activeCve.containers.sbomCount === 0 ? (
+                      <div
+                        className="mono"
+                        style={{ fontSize: 10.5, color: "#fcd34d", marginTop: 4 }}
+                      >
+                        Missing Bridge: no_sbom_attachment
+                      </div>
+                    ) : null}
                   </div>
                 </div>
 
@@ -780,9 +811,12 @@ ${activeCve.remediationCmd}
                     <div className="mono" style={{ fontWeight: 500 }}>
                       {activeCve.blastRadiusHost.hostId}
                     </div>
-                    <div style={{ fontSize: 11, color: "var(--text-subtle)", marginTop: 3 }}>
-                      {activeCve.blastRadiusHost.account}
-                    </div>
+                    {activeCve.blastRadiusHost.account &&
+                    activeCve.blastRadiusHost.account !== activeCve.blastRadiusHost.hostId ? (
+                      <div style={{ fontSize: 11, color: "var(--text-subtle)", marginTop: 3 }}>
+                        {activeCve.blastRadiusHost.account}
+                      </div>
+                    ) : null}
                     {activeCve.blastRadiusHost.riskScore > 0 ? (
                       <div style={{ marginTop: 6 }}>
                         <span className="pill rose">

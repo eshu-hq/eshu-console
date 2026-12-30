@@ -153,9 +153,19 @@ export function SystemWorkspace({ dataMode = "fixtures" }: Props): React.JSX.Ele
                   </tr>
                 </thead>
                 <tbody>
-                  {sysData.collectors.map((c) => (
-                    <tr key={c.name}>
-                      <td style={{ color: "var(--text)", fontWeight: 500 }}>{c.name}</td>
+                  {sysData.collectors.map((c, idx) => (
+                    <tr key={"id" in c && c.id ? c.id : `${c.name}-${idx}`}>
+                      <td style={{ color: "var(--text)", fontWeight: 500 }}>
+                        <div>{c.name}</div>
+                        {"scope" in c && c.scope ? (
+                          <div
+                            className="mono"
+                            style={{ fontSize: 10.5, color: "var(--text-subtle)", fontWeight: 400 }}
+                          >
+                            {c.scope}
+                          </div>
+                        ) : null}
+                      </td>
                       <td>
                         <span className="pill">{c.promotion}</span>
                       </td>
@@ -225,21 +235,29 @@ export function SystemWorkspace({ dataMode = "fixtures" }: Props): React.JSX.Ele
                     </tr>
                   </thead>
                   <tbody>
-                    {sysData.changedSince.map((c) => (
-                      <tr key={c.service}>
-                        <td className="mono" style={{ color: "var(--text)" }}>
-                          {c.service} {c.version}
-                        </td>
-                        <td>
-                          <span className="pill">{c.env}</span>
-                        </td>
-                        <td className="mono">{c.commit}</td>
-                        <td className="mono">{c.build}</td>
-                        <td className="mono" style={{ color: "var(--cyan)" }}>
-                          {c.rollout}
+                    {sysData.changedSince.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} style={{ color: "var(--text-subtle)" }}>
+                          No recent rollouts observed in this operations window.
                         </td>
                       </tr>
-                    ))}
+                    ) : (
+                      sysData.changedSince.map((c) => (
+                        <tr key={c.service}>
+                          <td className="mono" style={{ color: "var(--text)" }}>
+                            {c.service} {c.version}
+                          </td>
+                          <td>
+                            <span className="pill">{c.env}</span>
+                          </td>
+                          <td className="mono">{c.commit}</td>
+                          <td className="mono">{c.build}</td>
+                          <td className="mono" style={{ color: "var(--cyan)" }}>
+                            {c.rollout}
+                          </td>
+                        </tr>
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -260,24 +278,32 @@ export function SystemWorkspace({ dataMode = "fixtures" }: Props): React.JSX.Ele
                     </tr>
                   </thead>
                   <tbody>
-                    {sysData.observabilityMatrix.map((o) => (
-                      <tr key={o.service}>
-                        <td className="mono" style={{ color: "var(--text)" }}>
-                          {o.service}
+                    {sysData.observabilityMatrix.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} style={{ color: "var(--text-subtle)" }}>
+                          No service observability bindings observed in this operations window.
                         </td>
-                        <td>
-                          <span className="pill proven">Prometheus ✓</span>
-                        </td>
-                        <td>
-                          <span className="pill proven">Loki ✓</span>
-                        </td>
-                        <td>
-                          <span className="pill proven">Tempo ✓</span>
-                        </td>
-                        <td className="mono">{o.dashboards} linked</td>
-                        <td className="mono">{o.alerts} rules</td>
                       </tr>
-                    ))}
+                    ) : (
+                      sysData.observabilityMatrix.map((o) => (
+                        <tr key={o.service}>
+                          <td className="mono" style={{ color: "var(--text)" }}>
+                            {o.service}
+                          </td>
+                          <td>
+                            <span className="pill proven">Prometheus ✓</span>
+                          </td>
+                          <td>
+                            <span className="pill proven">Loki ✓</span>
+                          </td>
+                          <td>
+                            <span className="pill proven">Tempo ✓</span>
+                          </td>
+                          <td className="mono">{o.dashboards} linked</td>
+                          <td className="mono">{o.alerts} rules</td>
+                        </tr>
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -295,9 +321,10 @@ export function SystemWorkspace({ dataMode = "fixtures" }: Props): React.JSX.Ele
                       display: "flex",
                       justifyContent: "space-between",
                       alignItems: "center",
+                      gap: 10,
                     }}
                   >
-                    <strong style={{ fontSize: 13 }}>{r.schedule}</strong>
+                    <strong style={{ fontSize: 13 }}>{r.schedule}</strong>{" "}
                     <span className="pill warn">{r.policy}</span>
                   </div>
                   <div

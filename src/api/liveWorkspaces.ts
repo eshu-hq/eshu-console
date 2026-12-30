@@ -74,6 +74,19 @@ function goldenSphereCoords(
 // ---------------------------------------------------------------------------
 // 1. Live Atlas Graph (/)
 // ---------------------------------------------------------------------------
+export interface LiveAtlasFleetSecurity {
+  readonly affectedCodeCves: number;
+  readonly codeTotalFindings: number;
+  readonly codeRuledOut: number;
+  readonly cloudFindingsTotal: number;
+  readonly correlationCoverage: readonly {
+    readonly label: string;
+    readonly pct: number | null;
+    readonly detail: string;
+    readonly tone: "emerald" | "amber" | "rose";
+  }[];
+}
+
 export interface LiveAtlasModel {
   readonly nodes: readonly GraphNode[];
   readonly edges: readonly GraphEdge[];
@@ -82,6 +95,7 @@ export interface LiveAtlasModel {
   readonly instances: number;
   readonly platforms: number;
   readonly affectedCodeCves: number | null;
+  readonly fleetSecurity: LiveAtlasFleetSecurity | null;
   readonly truthLevel: TruthLevel;
   readonly warnings: readonly string[];
 }
@@ -148,7 +162,7 @@ export async function fetchLiveAtlasGraph(): Promise<ApiResult<LiveAtlasModel>> 
       layer: "service",
       kind: asStr(m.kind, "Service"),
       domain: asStr(m.domain || m.ownership_status, "service"),
-      region: envs[0] ?? "cluster",
+      region: envs.find((e) => !/\.(ya?ml|json|tf|hcl)$/i.test(e) && !e.includes("/")) ?? "cluster",
       lat,
       lon,
       owner: asStr(m.repo_name, "unassigned"),
@@ -307,7 +321,18 @@ export async function fetchLiveAtlasGraph(): Promise<ApiResult<LiveAtlasModel>> 
   const codeSc = asMap(posture.code_supply_chain);
   const cloudF = asMap(posture.cloud_findings);
   const toxicH = asMap(posture.toxic_hosts);
+  const cov = asMap(posture.correlation_coverage);
   const affectedCodeCves = postureRes.status === "ready" ? asNum(codeSc.affected_findings) : null;
+  const fleetSecurity: LiveAtlasFleetSecurity | null =
+    postureRes.status === "ready"
+      ? {
+          affectedCodeCves: asNum(codeSc.affected_findings),
+          codeTotalFindings: asNum(codeSc.total_findings),
+          codeRuledOut: Math.max(0, asNum(codeSc.total_findings) - asNum(codeSc.affected_findings)),
+          cloudFindingsTotal: asNum(cloudF.total_findings),
+          correlationCoverage: buildCorrelationCoverage(cov),
+        }
+      : null;
   if (postureRes.status === "ready") {
     pushNode({
       id: "security:supply-chain-posture",
@@ -406,6 +431,7 @@ export async function fetchLiveAtlasGraph(): Promise<ApiResult<LiveAtlasModel>> 
       instances: asNum(ov.instance_count),
       platforms: asNum(ov.platform_count),
       affectedCodeCves,
+      fleetSecurity,
       truthLevel,
       warnings,
     },
@@ -541,11 +567,23 @@ export async function fetchLiveRepositoriesHub(): Promise<ApiResult<Repositories
     const m = asMap(item);
     const id = asStr(m.id, `repo-${idx}`);
     const slug = asStr(m.repo_slug || m.name, id);
+    const platforms = asArr(m.platforms)
+      .map((p) => asStr(p))
+      .filter(Boolean);
+    const infraFamilies = asArr(m.infra_families)
+      .map((f) => asStr(f))
+      .filter(Boolean);
+    const roleLabel = asStr(m.role);
+    const frameworkLabel =
+      platforms.slice(0, 2).join(", ") ||
+      infraFamilies.slice(0, 2).join(", ") ||
+      roleLabel ||
+      "Indexed Git";
     return {
       id,
       slug,
       serviceId: null,
-      framework: asStr(m.group_key, "Indexed Git"),
+      framework: frameworkLabel,
       languages: [],
       workloads: asNum(m.workload_count),
       files: 0,
@@ -558,7 +596,7 @@ export async function fetchLiveRepositoriesHub(): Promise<ApiResult<Repositories
       codeql: 0,
       secrets: 0,
       hasOpenApi: false,
-      status: asBool(m.is_dependency) ? "Dependency" : "Indexed",
+      status: asBool(m.is_dependency) ? "Dependency" : asStr(m.index_state, "Indexed"),
     };
   });
 
@@ -583,6 +621,9 @@ export interface LiveRepoDetail {
   readonly summary: string;
   readonly files: number;
   readonly entities: number;
+  readonly apiSpecs: number;
+  readonly graphEdges: number;
+  readonly deliveryPaths: number;
   readonly languages: readonly string[];
   readonly frameworks: readonly string[];
   readonly serviceId: string | null;
@@ -614,6 +655,9 @@ export async function fetchLiveRepositoryDetail(
   const sem = asMap(story.semantic_overview);
   const langCounts = asMap(sem.language_counts);
   const fwCounts = asMap(sem.framework_counts);
+  const artifactCounts = asMap(sem.artifact_family_counts);
+  const surfaceCounts = asMap(sem.surface_kind_counts);
+  const relOverview = asMap(story.relationship_overview);
   const statsLangs = asArr(stats.languages)
     .map((l) => asStr(l))
     .filter(Boolean);
@@ -625,6 +669,15 @@ export async function fetchLiveRepositoryDetail(
     typeof firstWorkload === "string"
       ? asStr(firstWorkload) || null
       : asStr(asMap(firstWorkload).service_id || asMap(firstWorkload).id) || null;
+  const apiSpecs = asNum(
+    artifactCounts.openapi ||
+      artifactCounts.api_spec ||
+      surfaceCounts.openapi ||
+      surfaceCounts.api_spec,
+  );
+  const graphEdges = asNum(relOverview.relationship_count, asArr(relOverview.relationships).length);
+  const deliveryPaths =
+    asArr(depOverview.delivery_paths).length || asArr(depOverview.delivery_family_paths).length;
 
   return {
     status: "ready",
@@ -633,6 +686,9 @@ export async function fetchLiveRepositoryDetail(
       summary: asStr(story.story, "Repository indexed in Eshu graph."),
       files: asNum(stats.file_count),
       entities: asNum(stats.entity_count, asNum(sem.entity_count)),
+      apiSpecs,
+      graphEdges,
+      deliveryPaths,
       languages,
       frameworks: Object.keys(fwCounts),
       serviceId,
@@ -800,6 +856,78 @@ function pctTone(pct: number | null): "emerald" | "amber" | "rose" {
   return "rose";
 }
 
+function formatRatioDetail(num: number | null, denom: number | null, fallback: string): string {
+  if (num !== null && denom !== null && denom > 0) {
+    return `${num.toLocaleString()} / ${denom.toLocaleString()}`;
+  }
+  return fallback;
+}
+
+function buildCorrelationCoverage(cov: JsonMap): readonly {
+  readonly label: string;
+  readonly pct: number | null;
+  readonly detail: string;
+  readonly tone: "emerald" | "amber" | "rose";
+}[] {
+  const covObs = asMap(cov.observed_counts);
+  const ociPct = asOptNum(cov.oci_labeled_pct);
+  const iacPct = asOptNum(cov.iac_owned_pct);
+  const k8sPct = asOptNum(cov.k8s_workload_linked_pct);
+  const sbomPct = asOptNum(cov.sbom_coverage_pct);
+  const depPct = asOptNum(cov.dependabot_matched_pct);
+
+  const ociNum = asOptNum(covObs.container_images_exact_digest ?? covObs.oci_labeled);
+  const ociDen = asOptNum(covObs.container_images_total ?? covObs.container_images);
+  const iacNum = asOptNum(covObs.cloud_resources_iac_owned ?? covObs.iac_owned);
+  const iacDen = asOptNum(covObs.cloud_resources_total ?? covObs.cloud_resources);
+  const k8sNum = asOptNum(covObs.k8s_workloads_linked ?? covObs.k8s_linked);
+  const k8sDen = asOptNum(covObs.k8s_workloads_total ?? covObs.k8s_workloads);
+  const sbomNum = asOptNum(covObs.sbom_attached_distinct_digests ?? covObs.sbom_attached);
+  const depNum = asOptNum(covObs.security_alerts_matched);
+  const depDen = asOptNum(covObs.security_alerts_total);
+
+  return [
+    {
+      label: "OCI Image Digests",
+      pct: ociPct,
+      detail: ociPct !== null ? formatRatioDetail(ociNum, ociDen, "Observed") : "Not observed",
+      tone: pctTone(ociPct),
+    },
+    {
+      label: "Cloud → IaC Owned",
+      pct: iacPct,
+      detail: iacPct !== null ? formatRatioDetail(iacNum, iacDen, "Observed") : "Not observed",
+      tone: pctTone(iacPct),
+    },
+    {
+      label: "K8s Workloads Linked",
+      pct: k8sPct,
+      detail: k8sPct !== null ? formatRatioDetail(k8sNum, k8sDen, "Observed") : "Not observed",
+      tone: pctTone(k8sPct),
+    },
+    {
+      label: "SBOM Attestations",
+      pct: sbomPct,
+      detail:
+        sbomPct !== null
+          ? sbomNum !== null
+            ? `${sbomNum.toLocaleString()} attached`
+            : "Observed"
+          : "Not observed",
+      tone: pctTone(sbomPct),
+    },
+    {
+      label: "Dependabot Reconciled",
+      pct: depPct,
+      detail:
+        depPct !== null
+          ? formatRatioDetail(depNum, depDen, `${depPct.toFixed(1)}% reconciled`)
+          : "Degraded · pending reconciliation",
+      tone: pctTone(depPct),
+    },
+  ];
+}
+
 export async function fetchLiveSecurityWorkbench(): Promise<ApiResult<LiveSecurityBundle>> {
   const started = performance.now();
   const [
@@ -862,7 +990,6 @@ export async function fetchLiveSecurityWorkbench(): Promise<ApiResult<LiveSecuri
   const toxicSev = asMap(toxicP.by_severity);
   const secretsP = asMap(p.hardcoded_secrets);
   const cov = asMap(p.correlation_coverage);
-  const covObs = asMap(cov.observed_counts);
 
   const compTotals = asMap(asMap(computeRes.data).totals);
   const taSummary = asMap(asMap(taRes.data).summary);
@@ -871,57 +998,7 @@ export async function fetchLiveSecurityWorkbench(): Promise<ApiResult<LiveSecuri
   const codeTotal = asNum(codeSc.total_findings);
   const codeAffected = asNum(codeSc.affected_findings);
 
-  const ociPct = asOptNum(cov.oci_labeled_pct);
-  const iacPct = asOptNum(cov.iac_owned_pct);
-  const k8sPct = asOptNum(cov.k8s_workload_linked_pct);
-  const sbomPct = asOptNum(cov.sbom_coverage_pct);
-  const depPct = asOptNum(cov.dependabot_matched_pct);
-
-  const correlationCoverage = [
-    {
-      label: "OCI Image Digests",
-      pct: ociPct,
-      detail:
-        ociPct !== null
-          ? `${asNum(covObs.oci_labeled).toLocaleString()} / ${asNum(covObs.container_images).toLocaleString()}`
-          : "Not observed",
-      tone: pctTone(ociPct),
-    },
-    {
-      label: "Cloud → IaC Owned",
-      pct: iacPct,
-      detail:
-        iacPct !== null
-          ? `${asNum(covObs.iac_owned).toLocaleString()} / ${asNum(covObs.cloud_resources).toLocaleString()}`
-          : "Not observed",
-      tone: pctTone(iacPct),
-    },
-    {
-      label: "K8s Workloads Linked",
-      pct: k8sPct,
-      detail:
-        k8sPct !== null
-          ? `${asNum(covObs.k8s_linked).toLocaleString()} / ${asNum(covObs.k8s_workloads).toLocaleString()}`
-          : "Not observed",
-      tone: pctTone(k8sPct),
-    },
-    {
-      label: "SBOM Attestations",
-      pct: sbomPct,
-      detail:
-        sbomPct !== null
-          ? `${asNum(covObs.sbom_attached).toLocaleString()} attached`
-          : "Not observed",
-      tone: pctTone(sbomPct),
-    },
-    {
-      label: "Dependabot Reconciled",
-      pct: depPct,
-      detail:
-        depPct !== null ? `${depPct.toFixed(1)}% reconciled` : "Degraded · pending reconciliation",
-      tone: pctTone(depPct),
-    },
-  ];
+  const correlationCoverage = buildCorrelationCoverage(cov);
 
   const topActions = asArr(asMap(actionsRes.data).actions).map((item, idx) => {
     const m = asMap(item);
@@ -1193,11 +1270,31 @@ export async function fetchLiveCveCorrelation(
           asNum(sum.cloud_findings_count, cloudRuntime.length) > 0 ? "Active" : "Not observed",
         count: asNum(sum.cloud_findings_count, cloudRuntime.length),
       },
-      blastRadiusHost: {
-        hostId: asStr(firstHost.host_id || firstHost.resource_id, "No host finding"),
-        riskScore: asNum(firstHost.risk_score),
-        account: asStr(firstHost.account_name || firstHost.account_id, "—"),
-      },
+      blastRadiusHost: (() => {
+        const nestedHost = asMap(firstHost.host);
+        return {
+          hostId: asStr(
+            nestedHost.resource_id ||
+              nestedHost.name ||
+              nestedHost.uid ||
+              firstHost.host_id ||
+              firstHost.resource_id ||
+              firstHost.uid ||
+              firstHost.name ||
+              firstHost.account_name ||
+              firstHost.account_id,
+            "No host finding",
+          ),
+          riskScore: asNum(firstHost.risk_score),
+          account: asStr(
+            nestedHost.account_name ||
+              nestedHost.account_id ||
+              firstHost.account_name ||
+              firstHost.account_id,
+            "—",
+          ),
+        };
+      })(),
       missingBridges: missingBridges.map((item) => {
         const m = asMap(item);
         return {
@@ -1382,11 +1479,18 @@ export async function fetchLiveInfraWorkbench(): Promise<ApiResult<LiveInfraBund
   const cloudResources = asArr(cloudData.groups).map((item) => {
     const m = asMap(item);
     const key = asStr(m.key, "CloudResource");
-    const provider = key.toLowerCase().startsWith("aws")
+    const lowerKey = key.toLowerCase();
+    const provider = lowerKey.startsWith("aws")
       ? "aws"
-      : key.toLowerCase().startsWith("gcp") || key.toLowerCase().startsWith("google")
+      : lowerKey.startsWith("gcp") || lowerKey.startsWith("google")
         ? "gcp"
-        : "aws";
+        : lowerKey.startsWith("cloudflare")
+          ? "cloudflare"
+          : lowerKey.startsWith("github")
+            ? "github"
+            : lowerKey.startsWith("k8s") || lowerKey.startsWith("kubernetes")
+              ? "kubernetes"
+              : "cloud";
     return {
       name: `${key} (${asNum(m.count).toLocaleString()})`,
       provider,
@@ -1468,7 +1572,9 @@ export interface SystemOpsModel {
     readonly alerts: number;
   }[];
   readonly collectors: readonly {
+    readonly id?: string;
     readonly name: string;
+    readonly scope?: string;
     readonly promotion: string;
     readonly freshness: string;
     readonly backlog: number;
@@ -1534,8 +1640,15 @@ export async function fetchLiveSystemWorkbench(): Promise<ApiResult<LiveSystemBu
           : health === "degraded" || health === "stalled" || health === "dead_letter"
             ? "Dead-Letter"
             : "Catching Up";
+      const displayName = asStr(
+        m.display_name || m.collector_kind || m.instance_id,
+        `collector-${idx + 1}`,
+      );
+      const instanceId = asStr(m.instance_id || m.collector_kind);
       return {
-        name: asStr(m.display_name || m.collector_kind || m.instance_id, `collector-${idx + 1}`),
+        id: `${instanceId || displayName}-${idx}`,
+        name: displayName,
+        scope: instanceId && instanceId !== displayName ? instanceId : undefined,
         promotion: asStr(m.promotion_state || m.runtime_category || m.mode, "Active"),
         freshness: asStr(m.last_proof_at || m.last_observed_at || m.updated_at, "—"),
         backlog: asNum(m.observation_count),

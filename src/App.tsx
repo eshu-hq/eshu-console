@@ -667,6 +667,8 @@ export function App(): React.JSX.Element {
 
           {selectedNode ? (
             <InspectorDrawer
+              dataMode={dataMode}
+              liveFleetSecurity={isLive ? (liveAtlas.data?.fleetSecurity ?? null) : null}
               node={selectedNode}
               nodes={activeNodes}
               edges={activeEdges}
