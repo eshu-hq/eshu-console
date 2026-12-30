@@ -152,23 +152,33 @@ check "whitespace-only and CRLF denylist stays GREEN on clean tree" 0 "$(ESHU_PR
 seed "$repo" src/api/fixture.test.ts 'label: "custom-crlf-token",'
 check "CRLF denylist entry catches LF source match" 1 "$(ESHU_PRIVATE_IDENTIFIER_DENYLIST_FILE="$denylist_crlf" run_gate "$repo")"
 
-# 9c. Relative script invocation and relative denylist path work when caller
-# cwd differs from $ROOT (both GREEN and RED). Running from $script_dir with
-# ./verify-answer-demo-fixtures-sanitized.sh fails at source if SCRIPT_DIR is
-# resolved after cd "$ROOT" because $repo has no scripts/lib directory.
+# 9c. Relative script invocation works when caller cwd differs from $ROOT
+# (proves SCRIPT_DIR is captured before cd "$ROOT"; $repo has no scripts/lib).
 repo="$(new_repo)"
-denylist_rel_dir="$(mktemp -d)"
-printf '%s\n' "$denylist_rel_dir" >>"$tmp_list"
-printf 'custom-rel-token\n' >"$denylist_rel_dir/rel-denylist.txt"
-rel_denylist="$(python3 -c 'import os, sys; print(os.path.relpath(os.path.realpath(sys.argv[1]), os.path.realpath(sys.argv[2])))' "$denylist_rel_dir/rel-denylist.txt" "$script_dir")"
 seed "$repo" src/api/fixture.test.ts 'label: "example-shop",'
-rel_green_rc=0
-(cd "$script_dir" && ESHU_FIXTURE_SCRUBBER_ROOT="$repo" ESHU_PRIVATE_IDENTIFIER_DENYLIST_FILE="$rel_denylist" bash ./verify-answer-demo-fixtures-sanitized.sh >/dev/null 2>&1) || rel_green_rc=$?
-check "relative script and relative denylist stay GREEN on clean tree" 0 "$rel_green_rc"
+rel_script_green_rc=0
+(cd "$script_dir" && ESHU_FIXTURE_SCRUBBER_ROOT="$repo" bash ./verify-answer-demo-fixtures-sanitized.sh >/dev/null 2>&1) || rel_script_green_rc=$?
+check "relative script invocation stays GREEN on clean tree" 0 "$rel_script_green_rc"
+seed "$repo" src/api/fixture.test.ts 'label: "example-private-tenant",'
+rel_script_red_rc=0
+(cd "$script_dir" && ESHU_FIXTURE_SCRUBBER_ROOT="$repo" bash ./verify-answer-demo-fixtures-sanitized.sh >/dev/null 2>&1) || rel_script_red_rc=$?
+check "relative script invocation catches lib pattern" 1 "$rel_script_red_rc"
+
+# 9d. Relative ESHU_PRIVATE_IDENTIFIER_DENYLIST_FILE path (zero .. segments)
+# resolves against caller cwd != $ROOT (proves CALLER_PWD is captured before
+# cd "$ROOT" without POSIX ../ root-clamping aliasing).
+repo="$(new_repo)"
+caller_dir="$(mktemp -d)"
+printf '%s\n' "$caller_dir" >>"$tmp_list"
+printf 'custom-rel-token\n' >"$caller_dir/rel-denylist.txt"
+seed "$repo" src/api/fixture.test.ts 'label: "example-shop",'
+rel_deny_green_rc=0
+(cd "$caller_dir" && ESHU_FIXTURE_SCRUBBER_ROOT="$repo" ESHU_PRIVATE_IDENTIFIER_DENYLIST_FILE="rel-denylist.txt" bash "$gate" >/dev/null 2>&1) || rel_deny_green_rc=$?
+check "relative denylist path from caller cwd stays GREEN on clean tree" 0 "$rel_deny_green_rc"
 seed "$repo" src/api/fixture.test.ts 'label: "custom-rel-token",'
-rel_red_rc=0
-(cd "$script_dir" && ESHU_FIXTURE_SCRUBBER_ROOT="$repo" ESHU_PRIVATE_IDENTIFIER_DENYLIST_FILE="$rel_denylist" bash ./verify-answer-demo-fixtures-sanitized.sh >/dev/null 2>&1) || rel_red_rc=$?
-check "relative script and relative denylist catch match" 1 "$rel_red_rc"
+rel_deny_red_rc=0
+(cd "$caller_dir" && ESHU_FIXTURE_SCRUBBER_ROOT="$repo" ESHU_PRIVATE_IDENTIFIER_DENYLIST_FILE="rel-denylist.txt" bash "$gate" >/dev/null 2>&1) || rel_deny_red_rc=$?
+check "relative denylist path from caller cwd catches match" 1 "$rel_deny_red_rc"
 
 # 10. RED: the diagnostic names the offending path.
 repo="$(new_repo)"
