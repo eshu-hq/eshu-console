@@ -59,11 +59,11 @@ export function RepositoriesWorkspace({
     () =>
       repoData.items.filter((r) => {
         if (onlyWorkloads && r.workloads === 0) return false;
-        if (onlyCodeql && r.codeql === 0) return false;
-        if (onlyOpenApi && !r.hasOpenApi) return false;
+        if (!isLive && onlyCodeql && r.codeql === 0) return false;
+        if (!isLive && onlyOpenApi && !r.hasOpenApi) return false;
         return true;
       }),
-    [repoData.items, onlyWorkloads, onlyCodeql, onlyOpenApi],
+    [isLive, repoData.items, onlyWorkloads, onlyCodeql, onlyOpenApi],
   );
 
   const baseSelectedRepo = useMemo(

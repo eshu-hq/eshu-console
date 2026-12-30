@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -98,5 +98,56 @@ describe("RepositoriesWorkspace", () => {
     ).toBe(true);
     expect(container.textContent).not.toContain("acme-org/checkout-api");
     expect(container.textContent).not.toContain("420");
+  });
+
+  it("ignores hidden fixture-only CodeQL/OpenAPI filters after switching from fixtures to live mode", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL) => {
+        const url = String(input);
+        if (url.includes("/api/v0/repositories/language-inventory")) {
+          return jsonEnvelope({
+            languages: [{ language: "go", repository_count: 1, file_count: 10 }],
+          });
+        }
+        if (url.includes("/api/v0/repositories/repo%3Alive-only/story")) {
+          return jsonEnvelope({ story: "Live repo story." });
+        }
+        if (url.includes("/api/v0/repositories/repo%3Alive-only/stats")) {
+          return jsonEnvelope({ file_count: 10, entity_count: 20, languages: ["go"] });
+        }
+        if (url.includes("/api/v0/repositories")) {
+          return jsonEnvelope({
+            total: 1,
+            repositories: [
+              { id: "repo:live-only", name: "live-only", repo_slug: "live-org/live-only" },
+            ],
+          });
+        }
+        return new Response(JSON.stringify({ error: "not_found" }), { status: 404 });
+      }),
+    );
+
+    const { container, rerender } = render(
+      <RepositoriesWorkspace
+        dataMode="fixtures"
+        onOpenServiceStory={() => {}}
+        onOpenBlastGraph={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Has CodeQL Alerts" }));
+    fireEvent.click(screen.getByRole("button", { name: "Has OpenAPI Specs" }));
+
+    rerender(
+      <RepositoriesWorkspace
+        dataMode="live"
+        onOpenServiceStory={() => {}}
+        onOpenBlastGraph={() => {}}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(container.textContent).toContain("live-org/live-only");
+    });
   });
 });
