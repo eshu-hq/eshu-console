@@ -141,6 +141,17 @@ repo="$(new_repo)"
 seed "$repo" src/api/fixture.test.ts 'label: "example-shop",'
 check "unreadable denylist exits 2" 2 "$(ESHU_PRIVATE_IDENTIFIER_DENYLIST_FILE="$repo/no-such-denylist.txt" run_gate "$repo")"
 
+# 9b. RED/GREEN: CRLF denylist entries still catch LF source matches, and
+# whitespace-only / indented comment lines do not produce false positives.
+repo="$(new_repo)"
+denylist_crlf="$(mktemp)"
+printf '%s\n' "$denylist_crlf" >>"$tmp_list"
+printf '   # indented comment\r\n   \t  \r\ncustom-crlf-token\r\n' >"$denylist_crlf"
+seed "$repo" src/api/fixture.test.ts 'label: "example-shop",'
+check "whitespace-only and CRLF denylist stays GREEN on clean tree" 0 "$(ESHU_PRIVATE_IDENTIFIER_DENYLIST_FILE="$denylist_crlf" run_gate "$repo")"
+seed "$repo" src/api/fixture.test.ts 'label: "custom-crlf-token",'
+check "CRLF denylist entry catches LF source match" 1 "$(ESHU_PRIVATE_IDENTIFIER_DENYLIST_FILE="$denylist_crlf" run_gate "$repo")"
+
 # 10. RED: the diagnostic names the offending path.
 repo="$(new_repo)"
 seed "$repo" src/api/fixture.test.ts 'label: "api-node-acme-example",'

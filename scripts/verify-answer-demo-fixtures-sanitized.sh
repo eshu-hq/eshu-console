@@ -27,6 +27,7 @@
 # mirror only; production runs always scan the checkout holding this script.
 set -euo pipefail
 
+CALLER_PWD="$PWD"
 ROOT="${ESHU_FIXTURE_SCRUBBER_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 cd "$ROOT"
 
@@ -44,13 +45,19 @@ pattern='api-node-|/Users/|TF__[A-Z]{2}\b|@[[:lower:]]{3}/|'"${PRIVATE_IDENTIFIE
 # its own loading step (an empty file simply adds no extra patterns).
 if [ -n "${ESHU_PRIVATE_IDENTIFIER_DENYLIST_FILE:-}" ]; then
 	denylist_file="${ESHU_PRIVATE_IDENTIFIER_DENYLIST_FILE}"
+	case "$denylist_file" in
+		/*) ;;
+		*) denylist_file="${CALLER_PWD}/${denylist_file}" ;;
+	esac
 	if [ ! -f "$denylist_file" ] || [ ! -r "$denylist_file" ]; then
 		printf 'answer demo fixture sanitization: ESHU_PRIVATE_IDENTIFIER_DENYLIST_FILE is set but not readable: %s\n' "$denylist_file" >&2
 		exit 2
 	fi
 	extra=""
 	while IFS= read -r line || [ -n "$line" ]; do
-		case "$line" in
+		line="${line%$'\r'}"
+		trimmed="${line#"${line%%[![:space:]]*}"}"
+		case "$trimmed" in
 			''|'#'*) continue ;;
 		esac
 		if [ -n "$extra" ]; then
@@ -69,7 +76,7 @@ fi
 # not read as a pass.
 scan_out=""
 rc=0
-scan_out="$(rg -n "$pattern" "${targets[@]}")" || rc=$?
+scan_out="$(rg -n -e "$pattern" -- "${targets[@]}")" || rc=$?
 if [ "$rc" -eq 0 ]; then
 	printf '%s\n' "$scan_out"
 	printf 'answer demo fixture sanitization check failed\n' >&2
