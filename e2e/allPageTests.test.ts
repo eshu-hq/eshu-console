@@ -18,5 +18,6 @@ describe("v2 mocked Playwright suite contract", () => {
     expect(res.data).toEqual({ repo_count: 142 });
     expect(res.error).toBeNull();
     expect(res.truth).toEqual({ ...truth, capability: "ecosystem.overview" });
+    expect(res.truth.level).toBe("exact");
   });
 });

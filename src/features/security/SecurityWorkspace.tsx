@@ -4,31 +4,82 @@ import { AlertTriangle, ArrowRight, CheckCircle2, Download, Search } from "lucid
 import { useMemo, useState } from "react";
 import type React from "react";
 
+import {
+  fetchLiveCveCorrelation,
+  fetchLiveSecurityWorkbench,
+  type CveCorrelationModel,
+  type SecurityWorkbenchModel,
+} from "../../api/liveWorkspaces";
 import { SECURITY_REAL_DATA } from "../../data/realShapeFixtures";
+import { useAsyncResource } from "../../hooks/useAsyncResource";
 import { exportJsonPacket, exportMarkdownPacket, isNoisePath } from "../../utils/exportDossier";
 
+const EMPTY_SECURITY_DATA: SecurityWorkbenchModel = {
+  posture: {
+    codeTotalFindings: 0,
+    codeAffectedExact: 0,
+    codeRuledOut: 0,
+    codeAffectedRepos: 0,
+    codeAffectedPackages: 0,
+    cloudFindingsTotal: 0,
+    cloudBySource: { inspector2: 0, securityhub: 0, guardduty: 0 },
+    cloudExploitAvailable: 0,
+    cloudFixAvailable: 0,
+    toxicHostsTotalFindings: 0,
+    toxicHostsUnique: 0,
+    toxicHostsCritical: 0,
+    hardcodedSecretsCount: 0,
+    securityGroupsMatched: 0,
+    computeTotalResources: 0,
+    computeTotalFindings: 0,
+    computeCriticalExploitFix: 0,
+    computeFixBuckets: { osUpdate: 0, kernelReboot: 0, appDepUpgrade: 0, noFixYet: 0 },
+    trustedAdvisor: {
+      totalChecks: 0,
+      errorChecks: 0,
+      errorResources: 0,
+      warningChecks: 0,
+      warningResources: 0,
+    },
+    correlationCoverage: [],
+  },
+  topActions: [],
+  findings: [],
+  cveCorrelations: [],
+  toxicHosts: [],
+  secretsAndCodeql: [],
+  securityGroups: [],
+};
+
 interface Props {
+  readonly dataMode?: "live" | "fixtures";
   readonly initialTab?: string;
   readonly initialCveId?: string;
   readonly onOpenServiceStory: (serviceId: string) => void;
 }
 
 export function SecurityWorkspace({
+  dataMode = "fixtures",
   initialTab = "command",
   initialCveId,
   onOpenServiceStory,
 }: Props): React.JSX.Element {
+  const isLive = dataMode === "live";
   const [activeTab, setActiveTab] = useState(initialTab);
   const [selectedCveId, setSelectedCveId] = useState(
-    initialCveId ?? SECURITY_REAL_DATA.cveCorrelations[0].cveId,
+    initialCveId ?? (isLive ? "" : SECURITY_REAL_DATA.cveCorrelations[0].cveId),
   );
+  const [cveInput, setCveInput] = useState(initialCveId ?? "");
   const [impactFilter, setImpactFilter] = useState<"affected_exact" | "all">("affected_exact");
   const [exploitOnly, setExploitOnly] = useState(false);
   const [fixOnly, setFixOnly] = useState(false);
   const [hideNoise, setHideNoise] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
 
-  const posture = SECURITY_REAL_DATA.posture;
+  const liveSec = useAsyncResource(isLive, "security-live", fetchLiveSecurityWorkbench);
+  const secData = isLive ? (liveSec.data?.model ?? EMPTY_SECURITY_DATA) : SECURITY_REAL_DATA;
+
+  const posture = secData.posture;
   const computeTotal = Math.max(
     1,
     posture.computeFixBuckets.osUpdate +
@@ -39,7 +90,7 @@ export function SecurityWorkspace({
 
   const filteredFindings = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return SECURITY_REAL_DATA.findings.filter((f) => {
+    return secData.findings.filter((f) => {
       if (impactFilter === "affected_exact" && f.impactStatus !== "affected_exact") return false;
       if (exploitOnly && !f.exploitAvailable) return false;
       if (fixOnly && !f.fixAvailable) return false;
@@ -54,25 +105,46 @@ export function SecurityWorkspace({
       }
       return true;
     });
-  }, [impactFilter, exploitOnly, fixOnly, searchQuery]);
+  }, [secData.findings, impactFilter, exploitOnly, fixOnly, searchQuery]);
 
   const visibleSecrets = useMemo(
     () =>
       hideNoise
-        ? SECURITY_REAL_DATA.secretsAndCodeql.filter((s) => !isNoisePath(s.filePath))
-        : SECURITY_REAL_DATA.secretsAndCodeql,
-    [hideNoise],
+        ? secData.secretsAndCodeql.filter((s) => !isNoisePath(s.filePath))
+        : secData.secretsAndCodeql,
+    [secData.secretsAndCodeql, hideNoise],
   );
-  const filteredNoiseCount = SECURITY_REAL_DATA.secretsAndCodeql.length - visibleSecrets.length;
+  const filteredNoiseCount = secData.secretsAndCodeql.length - visibleSecrets.length;
 
-  const activeCve = useMemo(
-    () =>
-      SECURITY_REAL_DATA.cveCorrelations.find((c) => c.cveId === selectedCveId) ??
-      SECURITY_REAL_DATA.cveCorrelations[0],
-    [selectedCveId],
+  const liveCandidateCves = useMemo(() => {
+    const ids = new Set<string>();
+    for (const f of secData.findings) {
+      if (/^CVE-/i.test(f.cveId)) ids.add(f.cveId);
+      if (ids.size >= 8) break;
+    }
+    return [...ids];
+  }, [secData.findings]);
+
+  const effectiveCveId =
+    selectedCveId ||
+    (isLive ? (liveCandidateCves[0] ?? "") : SECURITY_REAL_DATA.cveCorrelations[0].cveId);
+
+  const liveCve = useAsyncResource(
+    isLive && effectiveCveId !== "",
+    `cve-corr:${effectiveCveId}`,
+    () => fetchLiveCveCorrelation(effectiveCveId),
   );
+
+  const activeCve = useMemo<CveCorrelationModel | null>(() => {
+    if (isLive) return liveCve.data;
+    return (
+      SECURITY_REAL_DATA.cveCorrelations.find((c) => c.cveId === effectiveCveId) ??
+      SECURITY_REAL_DATA.cveCorrelations[0]
+    );
+  }, [isLive, liveCve.data, effectiveCveId]);
 
   const exportCveBrief = () => {
+    if (!activeCve) return;
     const md = `# CVE Correlation Brief: ${activeCve.cveId} (${activeCve.ghsaId})
 
 - **Package:** ${activeCve.packageLabel}
@@ -100,18 +172,48 @@ ${activeCve.remediationCmd}
       <div className="panel-head" style={{ marginBottom: 10 }}>
         <h1 className="hero-title">Security Command, Vulnerability Query &amp; CVE Correlation</h1>
         <div style={{ display: "flex", gap: 8 }}>
+          {isLive ? (
+            <button type="button" className="icon-btn" onClick={liveSec.reload}>
+              Refresh Live
+            </button>
+          ) : null}
           <button
             type="button"
             className="icon-btn"
-            onClick={() => exportJsonPacket("security-posture", SECURITY_REAL_DATA)}
+            onClick={() => exportJsonPacket("security-posture", secData)}
           >
             <Download size={13} /> Export Security JSON
           </button>
-          <button type="button" className="icon-btn primary" onClick={exportCveBrief}>
+          <button
+            type="button"
+            className="icon-btn primary"
+            disabled={!activeCve}
+            onClick={exportCveBrief}
+          >
             Export CVE Brief (MD)
           </button>
         </div>
       </div>
+
+      {isLive && liveSec.status === "loading" && secData.findings.length === 0 ? (
+        <div className="panel-card" style={{ color: "var(--text-muted)", fontSize: 13 }}>
+          Loading live security posture, top remediation actions, and supply-chain findings from
+          /eshu-api…
+        </div>
+      ) : null}
+
+      {isLive && liveSec.status === "degraded" ? (
+        <div className="cve-box dashed-warn" style={{ color: "#fde68a", fontSize: 12 }}>
+          Live security endpoints unavailable:{" "}
+          {liveSec.errorMessage ?? `HTTP ${liveSec.httpStatus}`}
+        </div>
+      ) : null}
+
+      {isLive && (liveSec.data?.warnings.length ?? 0) > 0 ? (
+        <div className="cve-box dashed-warn" style={{ color: "#fde68a", fontSize: 12 }}>
+          Partial security data ({liveSec.data?.warnings.join(" · ")})
+        </div>
+      ) : null}
 
       <Tabs
         value={activeTab}
@@ -191,62 +293,75 @@ ${activeCve.remediationCmd}
 
           <div className="split-60-40">
             <div>
-              <div className="panel-card">
+              <div className="panel-card" style={{ overflowX: "auto" }}>
                 <div className="panel-head">
                   <h2 className="panel-title">
-                    Top Ranked Remediation Actions ({SECURITY_REAL_DATA.topActions.length}{" "}
-                    candidates)
+                    Top Ranked Remediation Actions ({secData.topActions.length} candidates)
                   </h2>
                   <span className="pill">Score-ranked</span>
                 </div>
-                <table className="data-table">
+                <table className="data-table" style={{ tableLayout: "fixed" }}>
                   <thead>
                     <tr>
-                      <th>Rank</th>
+                      <th style={{ width: 46 }}>Rank</th>
                       <th>Action</th>
-                      <th>Score</th>
-                      <th>Impact</th>
-                      <th>Category</th>
+                      <th style={{ width: 102 }}>Score</th>
+                      <th style={{ width: 118 }}>Impact</th>
+                      <th style={{ width: 148 }}>Category</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {SECURITY_REAL_DATA.topActions.map((a) => (
-                      <tr
-                        key={a.actionId}
-                        tabIndex={0}
-                        onClick={() => {
-                          if (a.actionId.includes("CVE-2026-00912")) {
-                            setSelectedCveId("CVE-2026-00912");
-                            setActiveTab("correlation");
-                          } else {
-                            setActiveTab("toxic");
-                          }
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            if (a.actionId.includes("CVE-2026-00912")) {
-                              setSelectedCveId("CVE-2026-00912");
-                              setActiveTab("correlation");
-                            } else {
-                              setActiveTab("toxic");
+                    {secData.topActions.map((a) => {
+                      const matchedCve = a.actionId.match(/CVE-\d{4}-\d+/i)?.[0]?.toUpperCase();
+                      const openAction = () => {
+                        if (matchedCve) {
+                          setSelectedCveId(matchedCve);
+                          setCveInput(matchedCve);
+                          setActiveTab("correlation");
+                        } else {
+                          setActiveTab("toxic");
+                        }
+                      };
+                      return (
+                        <tr
+                          key={a.actionId}
+                          tabIndex={0}
+                          onClick={openAction}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              openAction();
                             }
-                          }
-                        }}
-                      >
-                        <td className="mono">#{a.rank}</td>
-                        <td className="mono" style={{ color: "var(--text)" }}>
-                          {a.actionId}
-                        </td>
-                        <td>
-                          <span className={`pill ${a.tone}`}>Score {a.score.toLocaleString()}</span>
-                        </td>
-                        <td>{a.impactText}</td>
-                        <td>
-                          <span className="pill">{a.category}</span>
-                        </td>
-                      </tr>
-                    ))}
+                          }}
+                        >
+                          <td className="mono">#{a.rank}</td>
+                          <td
+                            className="mono"
+                            style={{
+                              color: "var(--text)",
+                              overflowWrap: "anywhere",
+                              wordBreak: "break-word",
+                            }}
+                          >
+                            {a.actionId}
+                          </td>
+                          <td>
+                            <span className={`pill ${a.tone}`}>
+                              Score {a.score.toLocaleString()}
+                            </span>
+                          </td>
+                          <td>{a.impactText}</td>
+                          <td>
+                            <span
+                              className="pill"
+                              style={{ maxWidth: "100%", whiteSpace: "normal" }}
+                            >
+                              {a.category}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -338,11 +453,18 @@ ${activeCve.remediationCmd}
                   className="cta-btn"
                   style={{ justifyContent: "space-between", marginTop: 0, marginBottom: 8 }}
                   onClick={() => {
-                    setSelectedCveId("CVE-2026-00101");
+                    if (effectiveCveId) {
+                      setSelectedCveId(effectiveCveId);
+                      setCveInput(effectiveCveId);
+                    }
                     setActiveTab("correlation");
                   }}
                 >
-                  <span>Inspect CVE-2026-00101 Correlation</span>
+                  <span>
+                    {effectiveCveId
+                      ? `Inspect ${effectiveCveId} Correlation`
+                      : "Open CVE Correlation Explainer"}
+                  </span>
                   <ArrowRight size={14} />
                 </button>
                 <button
@@ -436,9 +558,9 @@ ${activeCve.remediationCmd}
               </thead>
               <tbody>
                 {filteredFindings.map((f) => {
-                  const canDrillDown = SECURITY_REAL_DATA.cveCorrelations.some(
-                    (c) => c.cveId === f.cveId,
-                  );
+                  const canDrillDown = isLive
+                    ? /^CVE-/i.test(f.cveId)
+                    : SECURITY_REAL_DATA.cveCorrelations.some((c) => c.cveId === f.cveId);
                   return (
                     <tr
                       key={f.id}
@@ -496,184 +618,276 @@ ${activeCve.remediationCmd}
         {/* Tab 3: Interactive 5-Column CVE Correlation Explainer (Real-Data Mockup 3) */}
         <TabsPanel value="correlation" className="tabs-panel">
           <div className="filter-bar">
-            {SECURITY_REAL_DATA.cveCorrelations.map((c) => (
-              <button
-                key={c.cveId}
-                type="button"
-                className={`chip-btn ${c.cveId === activeCve.cveId ? "active" : ""}`}
-                onClick={() => setSelectedCveId(c.cveId)}
-              >
-                {c.cveId} ({c.packageLabel.split(" ")[0]})
-              </button>
-            ))}
-          </div>
-
-          <div className="hero-card">
-            <div>
-              <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                <h2 className="hero-title">{activeCve.cveId}</h2>
-                <span className="pill">{activeCve.ghsaId}</span>
-                <span className="pill cyan">{activeCve.packageLabel}</span>
-              </div>
-              <div style={{ fontSize: 12, color: "var(--text-subtle)", marginTop: 6 }}>
-                Sources: {activeCve.sources}
-              </div>
-            </div>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <span className="pill rose">EPSS {activeCve.epss}</span>
-              <span className="pill proven">Fixed: {activeCve.fixedVersions}</span>
-              <span className={`pill ${activeCve.correlatesCodeAndCloud ? "proven" : "warn"}`}>
-                {activeCve.correlatesCodeAndCloud
-                  ? "Correlates Code & Cloud"
-                  : "Code-Only Observed"}
-              </span>
-            </div>
-          </div>
-
-          {/* 5-Column Causal Correlation Chain */}
-          <div className="cve-chain-grid" aria-label="Causal correlation chain">
-            <div>
-              <div className="cve-col-title" style={{ color: "var(--violet)" }}>
-                1 · Code Impact ({activeCve.codeRepos.length} Repos)
-              </div>
-              {activeCve.codeRepos.map((r) => (
-                <div key={r.name} className="cve-box">
-                  <div className="mono" style={{ fontWeight: 500, color: "var(--text)" }}>
-                    {r.name}
-                  </div>
-                  <div style={{ fontSize: 11, color: "var(--text-subtle)", marginTop: 3 }}>
-                    {r.detail}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div>
-              <div className="cve-col-title" style={{ color: "var(--cyan)" }}>
-                2 · Provider Alerts ({activeCve.providerAlert.count})
-              </div>
-              <div className="cve-box">
-                <div style={{ fontWeight: 500 }}>{activeCve.providerAlert.provider}</div>
-                <div style={{ marginTop: 6 }}>
-                  <span
-                    className={`pill ${activeCve.providerAlert.state === "Fixed" ? "proven" : "warn"}`}
-                  >
-                    State: {activeCve.providerAlert.state}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div>
-              <div className="cve-col-title" style={{ color: "var(--blue)" }}>
-                3 · Containers &amp; SBOMs
-              </div>
-              <div className="cve-box">
-                <div style={{ fontWeight: 500 }}>{activeCve.containers.label}</div>
-                <div style={{ marginTop: 6 }}>
-                  <span className="pill proven">
-                    <CheckCircle2 size={11} /> Proven
-                  </span>
-                </div>
-              </div>
-              <div className="cve-box dashed-warn">
-                <div style={{ fontWeight: 500, color: "#fde68a" }}>
-                  {activeCve.containers.sbomCount} SBOM Attachments
-                </div>
-                <div className="mono" style={{ fontSize: 10.5, color: "#fcd34d", marginTop: 4 }}>
-                  Missing Bridge: no_sbom_attachment
-                </div>
-              </div>
-            </div>
-
-            <div>
-              <div className="cve-col-title" style={{ color: "var(--amber)" }}>
-                4 · Cloud Runtime ({activeCve.cloudRuntime.count})
-              </div>
-              <div className={`cve-box ${activeCve.cloudRuntime.count === 0 ? "dashed-warn" : ""}`}>
-                <div style={{ fontWeight: 500 }}>{activeCve.cloudRuntime.source}</div>
-                <div style={{ marginTop: 6 }}>
-                  <span className={`pill ${activeCve.cloudRuntime.count > 0 ? "rose" : "warn"}`}>
-                    {activeCve.cloudRuntime.status}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div>
-              <div className="cve-col-title" style={{ color: "var(--rose)" }}>
-                5 · Host Blast Radius
-              </div>
-              <div className="cve-box">
-                <div className="mono" style={{ fontWeight: 500 }}>
-                  {activeCve.blastRadiusHost.hostId}
-                </div>
-                <div style={{ fontSize: 11, color: "var(--text-subtle)", marginTop: 3 }}>
-                  {activeCve.blastRadiusHost.account}
-                </div>
-                {activeCve.blastRadiusHost.riskScore > 0 ? (
-                  <div style={{ marginTop: 6 }}>
-                    <span className="pill rose">
-                      Risk Score: {activeCve.blastRadiusHost.riskScore}
-                    </span>
-                  </div>
-                ) : null}
-              </div>
-            </div>
-          </div>
-
-          <div className="split-55-45">
-            <div className="panel-card">
-              <div className="panel-head">
-                <h2 className="panel-title">
-                  Why Some Hops Are Unproven (Missing Bridges · {activeCve.missingBridges.length})
-                </h2>
-              </div>
-              {activeCve.missingBridges.map((mb) => (
-                <div key={mb.code} className="cve-box dashed-warn" style={{ marginBottom: 10 }}>
-                  <div
-                    className="mono"
-                    style={{ color: "#fde68a", fontSize: 11.5, fontWeight: 600 }}
-                  >
-                    <AlertTriangle size={12} style={{ verticalAlign: "middle", marginRight: 5 }} />
-                    {mb.code}
-                  </div>
-                  <p
+            {isLive ? (
+              <>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (cveInput.trim()) setSelectedCveId(cveInput.trim().toUpperCase());
+                  }}
+                  style={{ display: "inline-flex", gap: 6, alignItems: "center" }}
+                >
+                  <input
+                    aria-label="Lookup CVE ID"
+                    placeholder="CVE-2024-…"
+                    value={cveInput}
+                    onChange={(e) => setCveInput(e.target.value)}
                     style={{
-                      margin: "6px 0 0",
+                      height: 28,
+                      borderRadius: 6,
+                      border: "1px solid var(--border)",
+                      background: "var(--surface)",
+                      color: "var(--text)",
+                      padding: "0 8px",
                       fontSize: 12,
-                      color: "var(--text-muted)",
-                      lineHeight: 1.45,
+                      width: 150,
+                    }}
+                  />
+                  <button type="submit" className="icon-btn primary">
+                    Correlate CVE
+                  </button>
+                </form>
+                {liveCandidateCves.map((cve) => (
+                  <button
+                    key={cve}
+                    type="button"
+                    className={`chip-btn ${cve === effectiveCveId ? "active" : ""}`}
+                    onClick={() => {
+                      setSelectedCveId(cve);
+                      setCveInput(cve);
                     }}
                   >
-                    {mb.explanation}
-                  </p>
-                </div>
-              ))}
-            </div>
-
-            <div className="panel-card">
-              <div className="panel-head">
-                <h2 className="panel-title">Remediation &amp; Export</h2>
-              </div>
-              <div className="diff-box" style={{ marginBottom: 12 }}>
-                <span className="diff-add">$ {activeCve.remediationCmd}</span>
-              </div>
-              <div style={{ display: "flex", gap: 8 }}>
+                    {cve}
+                  </button>
+                ))}
+              </>
+            ) : (
+              SECURITY_REAL_DATA.cveCorrelations.map((c) => (
                 <button
+                  key={c.cveId}
                   type="button"
-                  className="cta-btn"
-                  style={{ marginTop: 0 }}
-                  onClick={() => onOpenServiceStory(activeCve.affectedServiceId)}
+                  className={`chip-btn ${c.cveId === activeCve?.cveId ? "active" : ""}`}
+                  onClick={() => setSelectedCveId(c.cveId)}
                 >
-                  Open {activeCve.affectedServiceLabel} Service Story →
+                  {c.cveId} ({c.packageLabel.split(" ")[0]})
                 </button>
-                <button type="button" className="icon-btn" onClick={exportCveBrief}>
-                  Export Brief (MD)
-                </button>
-              </div>
-            </div>
+              ))
+            )}
           </div>
+
+          {!activeCve ? (
+            <div className="panel-card" style={{ color: "var(--text-muted)", fontSize: 13 }}>
+              {isLive && liveCve.status === "loading"
+                ? `Loading live CVE correlation for ${effectiveCveId}…`
+                : isLive && liveCve.status === "degraded"
+                  ? `CVE correlation unavailable for ${effectiveCveId}: ${liveCve.errorMessage ?? `HTTP ${liveCve.httpStatus}`}`
+                  : "Enter a CVE ID above or select one from Vulnerability Search to trace code-to-cloud correlation."}
+            </div>
+          ) : (
+            <>
+              <div className="hero-card">
+                <div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                    <h2 className="hero-title">{activeCve.cveId}</h2>
+                    {activeCve.ghsaId && activeCve.ghsaId !== activeCve.cveId ? (
+                      <span className="pill">{activeCve.ghsaId}</span>
+                    ) : null}
+                    <span className="pill cyan">{activeCve.packageLabel}</span>
+                  </div>
+                  <div style={{ fontSize: 12, color: "var(--text-subtle)", marginTop: 6 }}>
+                    Sources: {activeCve.sources}
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <span className="pill rose">EPSS {activeCve.epss}</span>
+                  <span className="pill proven">Fixed: {activeCve.fixedVersions}</span>
+                  <span className={`pill ${activeCve.correlatesCodeAndCloud ? "proven" : "warn"}`}>
+                    {activeCve.correlatesCodeAndCloud
+                      ? "Correlates Code & Cloud"
+                      : "Code-Only Observed"}
+                  </span>
+                </div>
+              </div>
+
+              {/* 5-Column Causal Correlation Chain */}
+              <div className="cve-chain-grid" aria-label="Causal correlation chain">
+                <div>
+                  <div className="cve-col-title" style={{ color: "var(--violet)" }}>
+                    1 · Code Impact ({activeCve.codeRepos.length} Repos)
+                  </div>
+                  {activeCve.codeRepos.map((r) => (
+                    <div key={r.name} className="cve-box">
+                      <div className="mono" style={{ fontWeight: 500, color: "var(--text)" }}>
+                        {r.name}
+                      </div>
+                      <div style={{ fontSize: 11, color: "var(--text-subtle)", marginTop: 3 }}>
+                        {r.detail}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div>
+                  <div className="cve-col-title" style={{ color: "var(--cyan)" }}>
+                    2 · Provider Alerts ({activeCve.providerAlert.count})
+                  </div>
+                  <div className="cve-box">
+                    <div style={{ fontWeight: 500 }}>{activeCve.providerAlert.provider}</div>
+                    <div style={{ marginTop: 6 }}>
+                      <span
+                        className={`pill ${activeCve.providerAlert.state === "Fixed" ? "proven" : "warn"}`}
+                      >
+                        State: {activeCve.providerAlert.state}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="cve-col-title" style={{ color: "var(--blue)" }}>
+                    3 · Containers &amp; SBOMs
+                  </div>
+                  <div
+                    className={`cve-box ${activeCve.containers.count === 0 ? "dashed-warn" : ""}`}
+                  >
+                    <div style={{ fontWeight: 500 }}>{activeCve.containers.label}</div>
+                    <div style={{ marginTop: 6 }}>
+                      {activeCve.containers.count > 0 ? (
+                        <span className="pill proven">
+                          <CheckCircle2 size={11} /> Proven
+                        </span>
+                      ) : (
+                        <span className="pill warn">
+                          <AlertTriangle size={11} /> Not observed
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div
+                    className={`cve-box ${activeCve.containers.sbomCount === 0 ? "dashed-warn" : ""}`}
+                  >
+                    <div
+                      style={{
+                        fontWeight: 500,
+                        color: activeCve.containers.sbomCount === 0 ? "#fde68a" : "var(--text)",
+                      }}
+                    >
+                      {activeCve.containers.sbomCount} SBOM Attachments
+                    </div>
+                    {activeCve.containers.sbomCount === 0 ? (
+                      <div
+                        className="mono"
+                        style={{ fontSize: 10.5, color: "#fcd34d", marginTop: 4 }}
+                      >
+                        Missing Bridge: no_sbom_attachment
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="cve-col-title" style={{ color: "var(--amber)" }}>
+                    4 · Cloud Runtime ({activeCve.cloudRuntime.count})
+                  </div>
+                  <div
+                    className={`cve-box ${activeCve.cloudRuntime.count === 0 ? "dashed-warn" : ""}`}
+                  >
+                    <div style={{ fontWeight: 500 }}>{activeCve.cloudRuntime.source}</div>
+                    <div style={{ marginTop: 6 }}>
+                      <span
+                        className={`pill ${activeCve.cloudRuntime.count > 0 ? "rose" : "warn"}`}
+                      >
+                        {activeCve.cloudRuntime.status}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="cve-col-title" style={{ color: "var(--rose)" }}>
+                    5 · Host Blast Radius
+                  </div>
+                  <div className="cve-box">
+                    <div className="mono" style={{ fontWeight: 500 }}>
+                      {activeCve.blastRadiusHost.hostId}
+                    </div>
+                    {activeCve.blastRadiusHost.account &&
+                    activeCve.blastRadiusHost.account !== activeCve.blastRadiusHost.hostId ? (
+                      <div style={{ fontSize: 11, color: "var(--text-subtle)", marginTop: 3 }}>
+                        {activeCve.blastRadiusHost.account}
+                      </div>
+                    ) : null}
+                    {activeCve.blastRadiusHost.riskScore > 0 ? (
+                      <div style={{ marginTop: 6 }}>
+                        <span className="pill rose">
+                          Risk Score: {activeCve.blastRadiusHost.riskScore}
+                        </span>
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+
+              <div className="split-55-45">
+                <div className="panel-card">
+                  <div className="panel-head">
+                    <h2 className="panel-title">
+                      Why Some Hops Are Unproven (Missing Bridges ·{" "}
+                      {activeCve.missingBridges.length})
+                    </h2>
+                  </div>
+                  {activeCve.missingBridges.map((mb) => (
+                    <div key={mb.code} className="cve-box dashed-warn" style={{ marginBottom: 10 }}>
+                      <div
+                        className="mono"
+                        style={{ color: "#fde68a", fontSize: 11.5, fontWeight: 600 }}
+                      >
+                        <AlertTriangle
+                          size={12}
+                          style={{ verticalAlign: "middle", marginRight: 5 }}
+                        />
+                        {mb.code}
+                      </div>
+                      <p
+                        style={{
+                          margin: "6px 0 0",
+                          fontSize: 12,
+                          color: "var(--text-muted)",
+                          lineHeight: 1.45,
+                        }}
+                      >
+                        {mb.explanation}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="panel-card">
+                  <div className="panel-head">
+                    <h2 className="panel-title">Remediation &amp; Export</h2>
+                  </div>
+                  <div className="diff-box" style={{ marginBottom: 12 }}>
+                    <span className="diff-add">$ {activeCve.remediationCmd}</span>
+                  </div>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    {activeCve.affectedServiceId ? (
+                      <button
+                        type="button"
+                        className="cta-btn"
+                        style={{ marginTop: 0 }}
+                        onClick={() => onOpenServiceStory(activeCve.affectedServiceId)}
+                      >
+                        Open {activeCve.affectedServiceLabel} Service Story →
+                      </button>
+                    ) : null}
+                    <button type="button" className="icon-btn" onClick={exportCveBrief}>
+                      Export Brief (MD)
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
         </TabsPanel>
 
         {/* Tab 4: Toxic Hosts */}
@@ -697,7 +911,7 @@ ${activeCve.remediationCmd}
                 </tr>
               </thead>
               <tbody>
-                {SECURITY_REAL_DATA.toxicHosts.map((h) => (
+                {secData.toxicHosts.map((h) => (
                   <tr key={h.uid}>
                     <td className="mono" style={{ color: "var(--text)" }}>
                       {h.host}
@@ -786,7 +1000,7 @@ ${activeCve.remediationCmd}
                 </tr>
               </thead>
               <tbody>
-                {SECURITY_REAL_DATA.securityGroups.map((sg) => (
+                {secData.securityGroups.map((sg) => (
                   <tr key={sg.id}>
                     <td>
                       <div style={{ color: "var(--text)", fontWeight: 500 }}>{sg.name}</div>

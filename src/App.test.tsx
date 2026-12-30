@@ -14,20 +14,7 @@ describe("App and SignInShell", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders the 6-workspace shell with Atlas active and single-source truth pill", () => {
-    const html = renderToStaticMarkup(React.createElement(App));
-    expect(html).toContain("Eshu Console");
-    expect(html).toContain("Atlas");
-    expect(html).toContain("Services");
-    expect(html).toContain("Repos");
-    expect(html).toContain("Security");
-    expect(html).toContain("Infra &amp; K8s");
-    expect(html).toContain("System");
-    expect(html).toContain("148 workloads");
-    expect(html).toContain("312 instances");
-  });
-
-  it("persists dataMode changes to localStorage so SSO redirects and reloads stay in Live mode", async () => {
+  it("defaults to Live API mode on fresh boot and prompts sign-in when unauthenticated", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(
@@ -40,17 +27,6 @@ describe("App and SignInShell", () => {
     );
 
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: "Fixtures" }));
-
-    await waitFor(() => {
-      const stored = JSON.parse(
-        window.localStorage.getItem("eshu.console.environment") ?? "{}",
-      ) as {
-        mode?: string;
-      };
-      expect(stored.mode).toBe("private");
-    });
-
     await waitFor(() => {
       expect(screen.getByText("Sign in to Eshu Console")).toBeInTheDocument();
     });
@@ -60,6 +36,32 @@ describe("App and SignInShell", () => {
       window.localStorage.getItem("eshu.console.environment") ?? "{}",
     ) as { mode?: string };
     expect(storedAfter.mode).toBe("demo");
+    expect(screen.getByText("148 workloads", { exact: false })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Fixtures" }));
+    await waitFor(() => {
+      const storedLive = JSON.parse(
+        window.localStorage.getItem("eshu.console.environment") ?? "{}",
+      ) as { mode?: string };
+      expect(storedLive.mode).toBe("private");
+    });
+  });
+
+  it("renders the 6-workspace shell in explicit demo mode", () => {
+    window.localStorage.setItem(
+      "eshu.console.environment",
+      JSON.stringify({ mode: "demo", apiBaseUrl: "/eshu-api/" }),
+    );
+    const html = renderToStaticMarkup(React.createElement(App));
+    expect(html).toContain("Eshu Console");
+    expect(html).toContain("Atlas");
+    expect(html).toContain("Services");
+    expect(html).toContain("Repos");
+    expect(html).toContain("Security");
+    expect(html).toContain("Infra &amp; K8s");
+    expect(html).toContain("System");
+    expect(html).toContain("148 workloads");
+    expect(html).toContain("312 instances");
   });
 
   it("renders SignInShell with validated SSO links and offline fixtures option", () => {

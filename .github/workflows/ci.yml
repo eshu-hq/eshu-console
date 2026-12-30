@@ -32,6 +32,26 @@ jobs:
       - name: Check gofmt
         run: test -z "$(gofmt -l cmd/console)"
 
+  console-tests:
+    name: Console unit & OpenAPI contract tests
+    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install dependencies (clean, lockfile-pinned)
+        run: npm ci
+      - name: Typecheck (app + test + node projects, e2e project)
+        run: npm run typecheck
+      - name: Test console unit and OpenAPI contract suites (vitest)
+        run: npm run test
+
   console:
     name: Console (SPA)
     timeout-minutes: 45

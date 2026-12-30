@@ -102,7 +102,7 @@ export const SYNTHETIC_FLEET = {
   provenServiceCves: 2,
   freshnessSeconds: 12,
   truthLevel: "partial" as TruthLevel,
-} as const;
+};
 
 export const SERVICE_STORIES: readonly ServiceStoryFixture[] = [
   {

@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: MIT
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import type { ApiResult } from "../api/client";
+
+export interface AsyncResourceState<T> {
+  readonly status: "idle" | "loading" | "ready" | "degraded";
+  readonly data: T | null;
+  readonly errorMessage: string | null;
+  readonly httpStatus: number;
+  readonly latencyMs: number;
+  readonly reload: () => void;
+}
+
+export function useAsyncResource<T>(
+  enabled: boolean,
+  key: string,
+  fetcher: () => Promise<ApiResult<T>>,
+): AsyncResourceState<T> {
+  const [nonce, setNonce] = useState(0);
+  const fetcherRef = useRef(fetcher);
+  fetcherRef.current = fetcher;
+  const lastKeyRef = useRef<string | null>(null);
+
+  const [state, setState] = useState<Omit<AsyncResourceState<T>, "reload">>(() => ({
+    status: enabled ? "loading" : "idle",
+    data: null,
+    errorMessage: null,
+    httpStatus: 0,
+    latencyMs: 0,
+  }));
+
+  const reload = useCallback(() => {
+    setNonce((n) => n + 1);
+  }, []);
+
+  useEffect(() => {
+    if (!enabled) {
+      lastKeyRef.current = null;
+      setState({
+        status: "idle",
+        data: null,
+        errorMessage: null,
+        httpStatus: 0,
+        latencyMs: 0,
+      });
+      return;
+    }
+
+    const keyChanged = lastKeyRef.current !== key;
+    lastKeyRef.current = key;
+
+    let cancelled = false;
+    setState((prev) => ({
+      ...prev,
+      status: "loading",
+      data: keyChanged ? null : prev.data,
+      errorMessage: null,
+    }));
+
+    void fetcherRef
+      .current()
+      .then((res) => {
+        if (cancelled) return;
+        setState({
+          status: res.status === "ready" ? "ready" : "degraded",
+          data: res.data,
+          errorMessage: res.errorMessage ?? null,
+          httpStatus: res.httpStatus,
+          latencyMs: res.latencyMs,
+        });
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setState({
+          status: "degraded",
+          data: null,
+          errorMessage: err instanceof Error ? err.message : String(err),
+          httpStatus: 0,
+          latencyMs: 0,
+        });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled, key, nonce]);
+
+  return { ...state, reload };
+}
