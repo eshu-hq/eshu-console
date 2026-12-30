@@ -28,11 +28,12 @@
 set -euo pipefail
 
 CALLER_PWD="$PWD"
-ROOT="${ESHU_FIXTURE_SCRUBBER_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="${ESHU_FIXTURE_SCRUBBER_ROOT:-$(cd "${SCRIPT_DIR}/.." && pwd)}"
 cd "$ROOT"
 
 # shellcheck source=scripts/lib/private-identifier-pattern.sh
-source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/private-identifier-pattern.sh"
+source "${SCRIPT_DIR}/lib/private-identifier-pattern.sh"
 
 targets=(
 	"src"
