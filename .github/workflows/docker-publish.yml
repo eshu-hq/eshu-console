@@ -1,10 +1,11 @@
 name: docker-publish
 
 # Publishes the console image to GHCR on main-branch pushes and version-tag
-# pushes. Design mirrors eshu-cli image-publish (tag-only substance:
-# main-head pin, docker/metadata-action type=ref,event=tag, build-push
-# push:true, provenance attestation) plus the eshu console lane (Node-built
-# dist/ + FROM scratch Go server, multi-arch linux/amd64,linux/arm64).
+# pushes. Design mirrors eshu-cli image-publish / eshu-api release (tag-only
+# guards: semver shape + main-head pin, docker/metadata-action, multi-arch
+# linux/amd64,linux/arm64 build-push with SBOM enabled, SLSA provenance
+# attestation, and keyless Cosign signing + signature verification) over the
+# Node-built dist/ + FROM scratch Go server.
 #
 # Trigger contract:
 # - Every push to main publishes :main, :latest (moving), and
@@ -117,7 +118,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           provenance: false
-          sbom: false
+          sbom: true
           build-args: |
             ESHU_GO_IMAGE=${{ env.ESHU_GO_IMAGE }}
             ESHU_VERSION=${{ github.ref_type == 'tag' && github.ref_name || github.sha }}
@@ -141,8 +142,27 @@ jobs:
             echo "Branch pushes publish :main, :latest, and :sha-<full-sha>; version tags publish the tag."
           } >> "${GITHUB_STEP_SUMMARY}"
       - name: Generate build provenance attestation
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Sign the image
+        env:
+          IMAGE_REF: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "${IMAGE_REF}"
+      - name: Verify the image signature
+        env:
+          CERTIFICATE_IDENTITY: https://github.com/${{ github.workflow_ref }}
+          IMAGE_REF: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build.outputs.digest }}
+        run: |
+          cosign verify "${IMAGE_REF}" \
+            --certificate-identity "${CERTIFICATE_IDENTITY}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
+      - name: Verify build provenance attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OCI_IMAGE_REF: oci://${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build.outputs.digest }}
+        run: gh attestation verify "${OCI_IMAGE_REF}" -R "${GITHUB_REPOSITORY}"
