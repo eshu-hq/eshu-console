@@ -8,6 +8,7 @@ import {
   fetchLiveCveCorrelation,
   fetchLiveSecurityWorkbench,
   type CveCorrelationModel,
+  type FindingsReadiness,
   type SecurityWorkbenchModel,
 } from "../../api/liveWorkspaces";
 import { SECURITY_REAL_DATA } from "../../data/realShapeFixtures";
@@ -45,11 +46,165 @@ const EMPTY_SECURITY_DATA: SecurityWorkbenchModel = {
   },
   topActions: [],
   findings: [],
+  findingsReadiness: null,
+  findingsStatus: "ready",
+  findingsError: null,
   cveCorrelations: [],
   toxicHosts: [],
   secretsAndCodeql: [],
   securityGroups: [],
 };
+
+function isReadyFindingsState(state: string): boolean {
+  return state === "ready_zero_findings" || state === "ready_with_findings";
+}
+
+function hasReadinessCoverageGaps(readiness: FindingsReadiness): boolean {
+  return readiness.unsupportedTargets.length > 0 || readiness.missingEvidence.length > 0;
+}
+
+function describeCoverageLimitedReady(readiness: FindingsReadiness): string {
+  const hasUnsupported = readiness.unsupportedTargets.length > 0;
+  const hasMissing = readiness.missingEvidence.length > 0;
+  const prefix =
+    readiness.state === "ready_zero_findings"
+      ? "Supply-chain vulnerability checks returned zero findings for evaluated targets only"
+      : "Supply-chain vulnerability findings cover evaluated targets only";
+  if (hasUnsupported && hasMissing) {
+    return `${prefix} — some targets are unsupported and required evidence is missing.`;
+  }
+  if (hasUnsupported) {
+    return `${prefix} — some targets are unsupported.`;
+  }
+  return `${prefix} — required evidence is missing.`;
+}
+
+function describeIncompleteReadiness(state: string): string {
+  switch (state) {
+    case "evidence_incomplete":
+      return "Vulnerability checks did not finish — required evidence is incomplete.";
+    case "target_incomplete":
+      return "Vulnerability checks did not finish — target collection is still in progress.";
+    case "target_skipped":
+      return "Vulnerability checks did not finish — one or more targets were skipped.";
+    case "not_configured":
+      return "Vulnerability checks did not run — supply-chain evidence collectors are not configured.";
+    case "readiness_unavailable":
+      return "Vulnerability checks could not be verified — readiness status is unavailable.";
+    case "unsupported":
+      return "Vulnerability checks did not finish — unsupported targets were encountered.";
+    case "ambiguous_scope":
+      return "Vulnerability checks could not be scoped — narrow the query target.";
+    default:
+      return `Vulnerability checks did not finish (${state}).`;
+  }
+}
+
+function FindingsReadinessDetails({
+  readiness,
+}: {
+  readonly readiness: FindingsReadiness;
+}): React.JSX.Element {
+  const isReady = isReadyFindingsState(readiness.state);
+  const hasCoverageGaps = hasReadinessCoverageGaps(readiness);
+  if (isReady && !hasCoverageGaps) {
+    return (
+      <div
+        role="status"
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: 6,
+          padding: "10px 12px",
+          borderRadius: 8,
+          border: "1px solid rgba(52, 211, 153, 0.3)",
+          background: "rgba(52, 211, 153, 0.06)",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <span className="pill proven">
+            <CheckCircle2 size={11} /> {readiness.state}
+          </span>
+          <span style={{ color: "var(--text)", fontWeight: 500 }}>
+            {readiness.state === "ready_zero_findings"
+              ? "Supply-chain vulnerability checks completed with zero findings."
+              : "Supply-chain vulnerability checks completed."}
+          </span>
+        </div>
+        {readiness.evidenceFactsTotal !== null && readiness.evidenceFactsTotal > 0 ? (
+          <div className="mono" style={{ fontSize: 11, color: "var(--text-subtle)" }}>
+            Evaluated {readiness.evidenceFactsTotal.toLocaleString()} evidence facts
+            {readiness.freshness ? ` · freshness: ${readiness.freshness}` : ""}
+          </div>
+        ) : readiness.freshness ? (
+          <div className="mono" style={{ fontSize: 11, color: "var(--text-subtle)" }}>
+            freshness: {readiness.freshness}
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      role="status"
+      className="cve-box dashed-warn"
+      style={{ marginBottom: 0, display: "flex", flexDirection: "column", gap: 6 }}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <span className="pill warn">
+          <AlertTriangle size={11} /> {readiness.state}
+        </span>
+        <span style={{ color: "#fde68a", fontWeight: 500 }}>
+          {isReady
+            ? describeCoverageLimitedReady(readiness)
+            : describeIncompleteReadiness(readiness.state)}
+        </span>
+      </div>
+      {readiness.missingEvidence.length > 0 ? (
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+          <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>Missing evidence:</span>
+          {readiness.missingEvidence.map((item) => (
+            <span key={item} className="pill warn">
+              {item}
+            </span>
+          ))}
+        </div>
+      ) : null}
+      {readiness.incompleteReasons.length > 0 ? (
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+          <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>Reasons:</span>
+          {readiness.incompleteReasons.map((reason) => (
+            <span key={reason} className="pill">
+              {reason}
+            </span>
+          ))}
+        </div>
+      ) : null}
+      {readiness.unsupportedTargets.length > 0 ? (
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+          <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>Unsupported targets:</span>
+          {readiness.unsupportedTargets.map((target, idx) => (
+            <span key={`${target.targetKind}-${target.reason}-${idx}`} className="pill">
+              {target.targetKind}
+              {target.ecosystem ? ` (${target.ecosystem})` : ""}: {target.reason} ×{target.count}
+            </span>
+          ))}
+        </div>
+      ) : null}
+      {readiness.evidenceFactsTotal !== null && readiness.evidenceFactsTotal > 0 ? (
+        <div className="mono" style={{ fontSize: 11, color: "var(--text-subtle)" }}>
+          Evaluated {readiness.evidenceFactsTotal.toLocaleString()} evidence facts
+          {readiness.freshness ? ` · freshness: ${readiness.freshness}` : ""}
+        </div>
+      ) : readiness.freshness ? (
+        <div className="mono" style={{ fontSize: 11, color: "var(--text-subtle)" }}>
+          freshness: {readiness.freshness}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 interface Props {
   readonly dataMode?: "live" | "fixtures";
@@ -78,6 +233,13 @@ export function SecurityWorkspace({
 
   const liveSec = useAsyncResource(isLive, "security-live", fetchLiveSecurityWorkbench);
   const secData = isLive ? (liveSec.data?.model ?? EMPTY_SECURITY_DATA) : SECURITY_REAL_DATA;
+  const findingsReadiness = isLive ? (liveSec.data?.model.findingsReadiness ?? null) : null;
+  const findingsFailed =
+    isLive && (liveSec.status === "degraded" || liveSec.data?.model.findingsStatus === "degraded");
+  const findingsFailureDetail =
+    liveSec.data?.model.findingsError ??
+    liveSec.errorMessage ??
+    (liveSec.httpStatus ? `HTTP ${liveSec.httpStatus}` : null);
 
   const posture = secData.posture;
   const computeTotal = Math.max(
@@ -544,6 +706,15 @@ ${activeCve.remediationCmd}
             </Toggle>
           </div>
 
+          {findingsReadiness &&
+          secData.findings.length > 0 &&
+          (!isReadyFindingsState(findingsReadiness.state) ||
+            hasReadinessCoverageGaps(findingsReadiness)) ? (
+            <div style={{ marginBottom: 12 }}>
+              <FindingsReadinessDetails readiness={findingsReadiness} />
+            </div>
+          ) : null}
+
           <div className="panel-card">
             <table className="data-table">
               <thead>
@@ -557,59 +728,86 @@ ${activeCve.remediationCmd}
                 </tr>
               </thead>
               <tbody>
-                {filteredFindings.map((f) => {
-                  const canDrillDown = isLive
-                    ? /^CVE-/i.test(f.cveId)
-                    : SECURITY_REAL_DATA.cveCorrelations.some((c) => c.cveId === f.cveId);
-                  return (
-                    <tr
-                      key={f.id}
-                      tabIndex={canDrillDown ? 0 : undefined}
-                      onClick={
-                        canDrillDown
-                          ? () => {
-                              setSelectedCveId(f.cveId);
-                              setActiveTab("correlation");
-                            }
-                          : undefined
-                      }
-                      onKeyDown={
-                        canDrillDown
-                          ? (e) => {
-                              if (e.key === "Enter" || e.key === " ") {
-                                e.preventDefault();
+                {filteredFindings.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} style={{ padding: "12px 11px", cursor: "default" }}>
+                      {secData.findings.length > 0 ? (
+                        <span style={{ color: "var(--text-muted)" }}>
+                          No findings match the current filters.
+                        </span>
+                      ) : isLive && liveSec.status === "loading" ? (
+                        <span style={{ color: "var(--text-muted)" }}>
+                          Loading supply-chain vulnerability findings…
+                        </span>
+                      ) : findingsFailed ? (
+                        <span role="status" style={{ color: "#fde68a" }}>
+                          Vulnerability findings could not be loaded from /eshu-api
+                          {findingsFailureDetail ? `: ${findingsFailureDetail}` : "."}
+                        </span>
+                      ) : findingsReadiness ? (
+                        <FindingsReadinessDetails readiness={findingsReadiness} />
+                      ) : (
+                        <span style={{ color: "var(--text-muted)" }}>
+                          No vulnerability findings returned.
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ) : (
+                  filteredFindings.map((f) => {
+                    const canDrillDown = isLive
+                      ? /^CVE-/i.test(f.cveId)
+                      : SECURITY_REAL_DATA.cveCorrelations.some((c) => c.cveId === f.cveId);
+                    return (
+                      <tr
+                        key={f.id}
+                        tabIndex={canDrillDown ? 0 : undefined}
+                        onClick={
+                          canDrillDown
+                            ? () => {
                                 setSelectedCveId(f.cveId);
                                 setActiveTab("correlation");
                               }
-                            }
-                          : undefined
-                      }
-                    >
-                      <td className="mono" style={{ color: "var(--text)", fontWeight: 500 }}>
-                        {f.cveId}
-                      </td>
-                      <td className="mono">
-                        {f.packageName}@{f.observedVersion} · {f.ecosystem}
-                      </td>
-                      <td>
-                        <span
-                          className={`pill ${f.impactStatus === "affected_exact" ? "rose" : ""}`}
-                        >
-                          {f.impactStatus}
-                        </span>
-                      </td>
-                      <td className="mono">
-                        <span className="pill cyan">{f.serviceName}</span>
-                      </td>
-                      <td>{f.remediation}</td>
-                      <td>
-                        <span className={`pill ${f.severity === "critical" ? "rose" : "warn"}`}>
-                          {f.cvss} {f.severity}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
+                            : undefined
+                        }
+                        onKeyDown={
+                          canDrillDown
+                            ? (e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault();
+                                  setSelectedCveId(f.cveId);
+                                  setActiveTab("correlation");
+                                }
+                              }
+                            : undefined
+                        }
+                      >
+                        <td className="mono" style={{ color: "var(--text)", fontWeight: 500 }}>
+                          {f.cveId}
+                        </td>
+                        <td className="mono">
+                          {f.packageName}@{f.observedVersion} · {f.ecosystem}
+                        </td>
+                        <td>
+                          <span
+                            className={`pill ${f.impactStatus === "affected_exact" ? "rose" : ""}`}
+                          >
+                            {f.impactStatus}
+                          </span>
+                        </td>
+                        <td className="mono">
+                          <span className="pill cyan">{f.serviceName}</span>
+                        </td>
+                        <td>{f.remediation}</td>
+                        <td>
+                          <span className={`pill ${f.severity === "critical" ? "rose" : "warn"}`}>
+                            {f.cvss} {f.severity}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
           </div>

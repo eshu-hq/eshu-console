@@ -630,6 +630,107 @@ export interface LiveRepoDetail {
   readonly workloads: number;
 }
 
+function freshnessSeverityRank(state?: string): number {
+  switch ((state ?? "").trim().toLowerCase()) {
+    case "unavailable":
+      return 4;
+    case "stale":
+      return 3;
+    case "building":
+      return 2;
+    case "fresh":
+      return 1;
+    default:
+      return (state ?? "").trim() !== "" ? 2 : 0;
+  }
+}
+
+function truthLevelRank(level?: TruthLevel): number {
+  switch (level) {
+    case "exact":
+      return 3;
+    case "derived":
+      return 2;
+    case "partial":
+      return 1;
+    case "not_observed":
+      return 0;
+    default:
+      return 0;
+  }
+}
+
+function lowerTruthLevel(a: TruthLevel, b: TruthLevel): TruthLevel {
+  return truthLevelRank(b) < truthLevelRank(a) ? b : a;
+}
+
+function parseIsoTimestampMs(raw?: string): number | null {
+  if (!raw || raw.trim() === "") return null;
+  const ms = Date.parse(raw);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function pickNonEmptyString(primary?: string, fallback?: string): string | undefined {
+  if (primary && primary.trim() !== "") return primary;
+  if (fallback && fallback.trim() !== "") return fallback;
+  return undefined;
+}
+
+function mergeDetailTruth(
+  storyTruth: EshuTruth | null,
+  statsTruth: EshuTruth | null,
+): EshuTruth | null {
+  if (!storyTruth) return statsTruth;
+  if (!statsTruth) return storyTruth;
+
+  const mergedLevel = lowerTruthLevel(storyTruth.level, statsTruth.level);
+  const storyRank = freshnessSeverityRank(storyTruth.freshness?.state);
+  const statsRank = freshnessSeverityRank(statsTruth.freshness?.state);
+  if (statsRank > storyRank) {
+    return {
+      ...storyTruth,
+      level: mergedLevel,
+      freshness: statsTruth.freshness,
+    };
+  }
+  if (storyRank > statsRank) {
+    return {
+      ...storyTruth,
+      level: mergedLevel,
+    };
+  }
+  // Equal severity: prefer the older valid observed_at timestamp and lower truth level.
+  const storyF = storyTruth.freshness;
+  const statsF = statsTruth.freshness;
+  if (!storyF && !statsF) {
+    return {
+      ...storyTruth,
+      level: mergedLevel,
+    };
+  }
+  const storyMs = parseIsoTimestampMs(storyF?.observed_at);
+  const statsMs = parseIsoTimestampMs(statsF?.observed_at);
+  const preferStats = statsMs !== null && (storyMs === null || statsMs < storyMs);
+  const primaryF = preferStats ? statsF : storyF;
+  const fallbackF = preferStats ? storyF : statsF;
+  const observedAt = pickNonEmptyString(primaryF?.observed_at, fallbackF?.observed_at);
+  const cause = pickNonEmptyString(primaryF?.cause, fallbackF?.cause);
+  const detail = pickNonEmptyString(primaryF?.detail, fallbackF?.detail);
+  const nextCheck = primaryF?.next_check ?? fallbackF?.next_check;
+  return {
+    ...storyTruth,
+    level: mergedLevel,
+    freshness: {
+      ...fallbackF,
+      ...primaryF,
+      ...(observedAt !== undefined ? { observed_at: observedAt } : {}),
+      ...(cause !== undefined ? { cause } : {}),
+      ...(detail !== undefined ? { detail } : {}),
+      ...(nextCheck !== undefined ? { next_check: nextCheck } : {}),
+    },
+  };
+}
+
 export async function fetchLiveRepositoryDetail(
   repoId: string,
 ): Promise<ApiResult<LiveRepoDetail>> {
@@ -643,7 +744,7 @@ export async function fetchLiveRepositoryDetail(
     return {
       status: "degraded",
       data: null,
-      truth: storyRes.truth,
+      truth: mergeDetailTruth(storyRes.truth, statsRes.truth),
       latencyMs: Math.max(storyRes.latencyMs, statsRes.latencyMs),
       httpStatus: storyRes.httpStatus || statsRes.httpStatus,
       errorMessage: storyRes.errorMessage ?? statsRes.errorMessage,
@@ -694,7 +795,7 @@ export async function fetchLiveRepositoryDetail(
       serviceId,
       workloads: asNum(depOverview.workload_count, workloadsArr.length),
     },
-    truth: storyRes.truth ?? statsRes.truth,
+    truth: mergeDetailTruth(storyRes.truth, statsRes.truth),
     latencyMs: Math.max(storyRes.latencyMs, statsRes.latencyMs),
     httpStatus: 200,
   };
@@ -737,6 +838,22 @@ export interface CveCorrelationModel {
   };
   readonly missingBridges: readonly { readonly code: string; readonly explanation: string }[];
   readonly remediationCmd: string;
+}
+
+export interface FindingsUnsupportedTarget {
+  readonly targetKind: string;
+  readonly reason: string;
+  readonly count: number;
+  readonly ecosystem?: string;
+}
+
+export interface FindingsReadiness {
+  readonly state: string;
+  readonly freshness: string | null;
+  readonly missingEvidence: readonly string[];
+  readonly incompleteReasons: readonly string[];
+  readonly unsupportedTargets: readonly FindingsUnsupportedTarget[];
+  readonly evidenceFactsTotal: number | null;
 }
 
 export interface SecurityWorkbenchModel {
@@ -809,6 +926,9 @@ export interface SecurityWorkbenchModel {
     readonly remediation: string;
     readonly correlatesCodeAndCloud: boolean;
   }[];
+  readonly findingsReadiness?: FindingsReadiness | null;
+  readonly findingsStatus?: "ready" | "degraded";
+  readonly findingsError?: string | null;
   readonly cveCorrelations: readonly CveCorrelationModel[];
   readonly toxicHosts: readonly {
     readonly uid: string;
@@ -928,6 +1048,50 @@ function buildCorrelationCoverage(cov: JsonMap): readonly {
   ];
 }
 
+function parseFindingsReadiness(raw: unknown): FindingsReadiness | null {
+  const r = asMap(raw);
+  const state = asStr(r.readiness_state || r.state);
+  if (!state) return null;
+
+  const missingEvidence = [
+    ...new Set(
+      asArr(r.missing_evidence)
+        .map((x) => asStr(x))
+        .filter(Boolean),
+    ),
+  ];
+  const incompleteReasons = [
+    ...new Set(
+      [...asArr(r.incomplete_reasons), ...asArr(r.reasons)].map((x) => asStr(x)).filter(Boolean),
+    ),
+  ];
+  const unsupportedTargets: FindingsUnsupportedTarget[] = asArr(r.unsupported_targets)
+    .map((item) => {
+      const m = asMap(item);
+      const targetKind = asStr(m.target_kind);
+      const reason = asStr(m.reason);
+      if (!targetKind && !reason) return null;
+      const eco = asStr(m.ecosystem);
+      return {
+        targetKind: targetKind || "target",
+        reason: reason || "unsupported",
+        count: Math.max(1, asNum(m.count, 1)),
+        ...(eco ? { ecosystem: eco } : {}),
+      };
+    })
+    .filter((x): x is FindingsUnsupportedTarget => x !== null);
+
+  const counts = asMap(r.counts);
+  return {
+    state,
+    freshness: asStr(r.freshness) || null,
+    missingEvidence,
+    incompleteReasons,
+    unsupportedTargets,
+    evidenceFactsTotal: asOptNum(counts.evidence_facts_total),
+  };
+}
+
 export async function fetchLiveSecurityWorkbench(): Promise<ApiResult<LiveSecurityBundle>> {
   const started = performance.now();
   const [
@@ -1021,7 +1185,17 @@ export async function fetchLiveSecurityWorkbench(): Promise<ApiResult<LiveSecuri
     };
   });
 
-  const findings = asArr(asMap(findingsRes.data).findings).map((item, idx) => {
+  const findingsData = asMap(findingsRes.data);
+  const findingsStatus: "ready" | "degraded" = findingsRes.status;
+  const findingsError =
+    findingsRes.status === "ready"
+      ? null
+      : (findingsRes.errorMessage ??
+        (findingsRes.httpStatus ? `HTTP ${findingsRes.httpStatus}` : "request failed"));
+  const findingsReadiness =
+    findingsRes.status === "ready" ? parseFindingsReadiness(findingsData.readiness) : null;
+
+  const findings = asArr(findingsData.findings).map((item, idx) => {
     const m = asMap(item);
     const rem = asMap(m.remediation);
     const prov = asMap(m.provenance);
@@ -1177,6 +1351,9 @@ export async function fetchLiveSecurityWorkbench(): Promise<ApiResult<LiveSecuri
     },
     topActions,
     findings,
+    findingsReadiness,
+    findingsStatus,
+    findingsError,
     cveCorrelations: [],
     toxicHosts,
     secretsAndCodeql: [...secretAlerts, ...codeAlerts],

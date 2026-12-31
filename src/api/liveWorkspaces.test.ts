@@ -584,4 +584,173 @@ describe("liveWorkspaces OpenAPI payload adapters", () => {
       );
     }
   });
+
+  it("preserves supply-chain findings readiness state and missing evidence reasons", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.includes("/supply-chain/impact/findings")) {
+          return jsonResponse({
+            findings: [],
+            readiness: {
+              readiness_state: "evidence_incomplete",
+              freshness: "partial",
+              missing_evidence: ["advisory_sources", "sbom_or_image_evidence"],
+              incomplete_reasons: ["osv:failed:alpine:v3.17"],
+              counts: {
+                findings_returned: 0,
+                findings_truncated: false,
+                evidence_facts_total: 12,
+              },
+            },
+          });
+        }
+        return jsonResponse({});
+      }),
+    );
+
+    const sec = await fetchLiveSecurityWorkbench();
+    expect(sec.status).toBe("ready");
+    expect(sec.data?.model.findings).toHaveLength(0);
+    expect(sec.data?.model.findingsReadiness).toMatchObject({
+      state: "evidence_incomplete",
+      freshness: "partial",
+      missingEvidence: ["advisory_sources", "sbom_or_image_evidence"],
+      incompleteReasons: ["osv:failed:alpine:v3.17"],
+      evidenceFactsTotal: 12,
+    });
+  });
+
+  it("preserves worst-case stale truth.freshness across repository story and stats responses", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.includes("/repositories/repo%3Astale-stats/story")) {
+          return new Response(
+            JSON.stringify({
+              data: { story: "Repo story" },
+              truth: {
+                level: "exact",
+                freshness: {
+                  state: "fresh",
+                  observed_at: "2026-12-30T10:00:00Z",
+                },
+              },
+              error: null,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url.includes("/repositories/repo%3Astale-stats/stats")) {
+          return new Response(
+            JSON.stringify({
+              data: { file_count: 14, entity_count: 88, languages: ["go"] },
+              truth: {
+                level: "partial",
+                freshness: {
+                  state: "stale",
+                  observed_at: "2026-12-29T08:15:00Z",
+                  cause: "collector_lag",
+                  detail: "Repository index is behind latest commit",
+                },
+              },
+              error: null,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return jsonResponse({});
+      }),
+    );
+
+    const detail = await fetchLiveRepositoryDetail("repo:stale-stats");
+    expect(detail.status).toBe("ready");
+    expect(detail.truth?.freshness).toMatchObject({
+      state: "stale",
+      observed_at: "2026-12-29T08:15:00Z",
+      cause: "collector_lag",
+      detail: "Repository index is behind latest commit",
+    });
+  });
+
+  it("picks the older observed_at and lower truth level when story and stats tie on freshness severity", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.includes("/repositories/repo%3Atie-stale/story")) {
+          return new Response(
+            JSON.stringify({
+              data: { story: "Repo story" },
+              truth: {
+                level: "exact",
+                freshness: {
+                  state: "stale",
+                  observed_at: "2026-12-30T00:00:00Z",
+                  cause: "story_lag",
+                  detail: "Story index lagged",
+                },
+              },
+              error: null,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url.includes("/repositories/repo%3Atie-stale/stats")) {
+          return new Response(
+            JSON.stringify({
+              data: { file_count: 14, entity_count: 88, languages: ["go"] },
+              truth: {
+                level: "partial",
+                freshness: {
+                  state: "stale",
+                  observed_at: "2026-12-29T00:00:00Z",
+                  cause: "stats_lag",
+                  detail: "Stats index lagged",
+                },
+              },
+              error: null,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return jsonResponse({});
+      }),
+    );
+
+    const detail = await fetchLiveRepositoryDetail("repo:tie-stale");
+    expect(detail.status).toBe("ready");
+    expect(detail.truth?.level).toBe("partial");
+    expect(detail.truth?.freshness).toMatchObject({
+      state: "stale",
+      observed_at: "2026-12-29T00:00:00Z",
+      cause: "stats_lag",
+      detail: "Stats index lagged",
+    });
+  });
+
+  it("carries findings-only failure state on the security workbench model when other endpoints succeed", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.includes("/supply-chain/impact/findings")) {
+          return new Response(
+            JSON.stringify({
+              data: null,
+              truth: null,
+              error: { code: "upstream_unavailable", message: "Findings store unavailable" },
+            }),
+            { status: 503, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return jsonResponse({});
+      }),
+    );
+
+    const sec = await fetchLiveSecurityWorkbench();
+    expect(sec.status).toBe("ready");
+    expect(sec.data?.model.findings).toHaveLength(0);
+    expect(sec.data?.model.findingsReadiness).toBeNull();
+    expect(sec.data?.model.findingsStatus).toBe("degraded");
+    expect(sec.data?.model.findingsError).toBe("Findings store unavailable");
+  });
 });
