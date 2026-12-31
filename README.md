@@ -86,11 +86,13 @@ npm run a11y                  # axe-core critical/serious gate
 
 ## Live API Mode & Development
 
-Run the dev server with `npm run dev` (proxies `/eshu-api` to
-`ESHU_DEV_PROXY_TARGET`, defaulting to `http://127.0.0.1:8080`). Use the top
-bar toggle to switch between **Fixtures** (real-shape synthetic fleet data) and
-**Live API** (`/eshu-api/api/v0/auth/browser-session`, CSRF-aware local sign-in,
-and SSO provider links).
+Eshu Console starts in **Live API** mode by default (probing
+`/eshu-api/api/v0/auth/browser-session` when no prior local storage mode is
+saved, with CSRF-aware local sign-in and SSO provider links). Run the dev
+server with `npm run dev` (proxies `/eshu-api` to `ESHU_DEV_PROXY_TARGET`,
+defaulting to `http://127.0.0.1:8080`). To explore without a live `eshu-api`
+backend, switch to **Fixtures** (real-shape synthetic fleet data) from the
+sign-in shell or the top bar toggle.
 
 ## Security
 
