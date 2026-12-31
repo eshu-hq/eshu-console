@@ -306,4 +306,205 @@ describe("SecurityWorkspace", () => {
     expect(targetIncompleteRender.container.textContent).toContain("target_collection_incomplete");
     expect(targetIncompleteRender.container.textContent).toContain("osv:pending:debian:12");
   });
+
+  it("surfaces coverage-limited unsupported targets and missing evidence on ready_zero_findings and ready_with_findings", async () => {
+    const stubSecurityApi = (findingsResponse: Response) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: string | URL) => {
+          const url = String(input);
+          if (url.includes("/api/v0/supply-chain/impact/findings")) {
+            return findingsResponse;
+          }
+          if (url.includes("/api/v0/security/posture")) {
+            return jsonEnvelope({
+              code_supply_chain: { total_findings: 1, affected_findings: 1 },
+              cloud_findings: { total_findings: 0 },
+              toxic_hosts: { total_findings: 0, unique_hosts: 0 },
+              hardcoded_secrets: { candidate_count: 0 },
+              correlation_coverage: {},
+            });
+          }
+          if (url.includes("/api/v0/security/remediation/top-actions")) {
+            return jsonEnvelope({ actions: [] });
+          }
+          if (url.includes("/api/v0/security/compute-posture/summary")) {
+            return jsonEnvelope({ totals: {} });
+          }
+          if (url.includes("/api/v0/security/toxic-combinations")) {
+            return jsonEnvelope({ findings: [] });
+          }
+          if (url.includes("/api/v0/supply-chain/code-scanning/alerts")) {
+            return jsonEnvelope({ alerts: [] });
+          }
+          if (url.includes("/api/v0/supply-chain/secret-scanning/alerts")) {
+            return jsonEnvelope({ alerts: [] });
+          }
+          if (url.includes("/api/v0/security/network/security-groups")) {
+            return jsonEnvelope({ total_matched: 0, security_groups: [] });
+          }
+          if (url.includes("/api/v0/security/trusted-advisor/checks/summary")) {
+            return jsonEnvelope({ summary: {} });
+          }
+          return new Response(JSON.stringify({ error: "not_found" }), { status: 404 });
+        }),
+      );
+    };
+
+    // Case 1: ready_zero_findings with unsupported_targets must warn about limited coverage
+    stubSecurityApi(
+      jsonEnvelope({
+        findings: [],
+        readiness: {
+          readiness_state: "ready_zero_findings",
+          freshness: "fresh",
+          missing_evidence: [],
+          incomplete_reasons: [],
+          unsupported_targets: [
+            {
+              target_kind: "container_image",
+              ecosystem: "alpine",
+              reason: "unsupported_os_release",
+              count: 3,
+            },
+          ],
+          counts: { findings_returned: 0, findings_truncated: false, evidence_facts_total: 18 },
+        },
+      }),
+    );
+
+    const zeroUnsupportedRender = render(
+      <SecurityWorkspace dataMode="live" initialTab="vulns" onOpenServiceStory={() => {}} />,
+    );
+    await waitFor(() => {
+      expect(zeroUnsupportedRender.container.textContent).toContain("ready_zero_findings");
+    });
+    expect(zeroUnsupportedRender.container.textContent).toContain("Unsupported targets:");
+    expect(zeroUnsupportedRender.container.textContent).toContain(
+      "container_image (alpine): unsupported_os_release ×3",
+    );
+    expect(zeroUnsupportedRender.container.textContent).toMatch(
+      /evaluated targets only.*some targets are unsupported/i,
+    );
+    expect(zeroUnsupportedRender.container.textContent).not.toContain(
+      "completed with zero findings",
+    );
+
+    zeroUnsupportedRender.unmount();
+    vi.restoreAllMocks();
+
+    // Case 2: ready_with_findings with unsupported_targets and missing_evidence must render above-table notice
+    stubSecurityApi(
+      jsonEnvelope({
+        findings: [
+          {
+            finding_id: "live-f-2",
+            cve_id: "CVE-2026-88100",
+            package_name: "openssl",
+            ecosystem: "deb",
+            observed_version: "3.0.1",
+            cvss_score: 8.8,
+            priority_bucket: "high",
+            impact_status: "affected_exact",
+            known_exploited: false,
+            remediation: { first_patched_version: "3.0.9" },
+            repository_name: "live-org/payments",
+            service_ids: ["workload:payments"],
+          },
+        ],
+        readiness: {
+          readiness_state: "ready_with_findings",
+          freshness: "fresh",
+          missing_evidence: ["sbom_or_image_evidence"],
+          incomplete_reasons: [],
+          unsupported_targets: [
+            {
+              target_kind: "package_lock",
+              ecosystem: "cargo",
+              reason: "parser_unsupported",
+              count: 2,
+            },
+          ],
+          counts: { findings_returned: 1, findings_truncated: false, evidence_facts_total: 30 },
+        },
+      }),
+    );
+
+    const withFindingsUnsupportedRender = render(
+      <SecurityWorkspace dataMode="live" initialTab="vulns" onOpenServiceStory={() => {}} />,
+    );
+    await waitFor(() => {
+      expect(withFindingsUnsupportedRender.container.textContent).toContain("CVE-2026-88100");
+    });
+    expect(withFindingsUnsupportedRender.container.textContent).toContain("ready_with_findings");
+    expect(withFindingsUnsupportedRender.container.textContent).toContain("Unsupported targets:");
+    expect(withFindingsUnsupportedRender.container.textContent).toContain(
+      "package_lock (cargo): parser_unsupported ×2",
+    );
+    expect(withFindingsUnsupportedRender.container.textContent).toContain("Missing evidence:");
+    expect(withFindingsUnsupportedRender.container.textContent).toContain("sbom_or_image_evidence");
+    expect(withFindingsUnsupportedRender.container.textContent).toMatch(
+      /evaluated targets only.*some targets are unsupported/i,
+    );
+  });
+
+  it("shows load-failure state in the vulnerability table when only the findings endpoint fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL) => {
+        const url = String(input);
+        if (url.includes("/api/v0/supply-chain/impact/findings")) {
+          return new Response(
+            JSON.stringify({
+              data: null,
+              truth: null,
+              error: { code: "upstream_unavailable", message: "Findings store unavailable" },
+            }),
+            { status: 503, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url.includes("/api/v0/security/posture")) {
+          return jsonEnvelope({
+            code_supply_chain: { total_findings: 5, affected_findings: 2 },
+            cloud_findings: { total_findings: 1 },
+            toxic_hosts: { total_findings: 0, unique_hosts: 0 },
+            hardcoded_secrets: { candidate_count: 0 },
+            correlation_coverage: {},
+          });
+        }
+        if (url.includes("/api/v0/security/remediation/top-actions")) {
+          return jsonEnvelope({ actions: [] });
+        }
+        if (url.includes("/api/v0/security/compute-posture/summary")) {
+          return jsonEnvelope({ totals: {} });
+        }
+        if (url.includes("/api/v0/security/toxic-combinations")) {
+          return jsonEnvelope({ findings: [] });
+        }
+        if (url.includes("/api/v0/supply-chain/code-scanning/alerts")) {
+          return jsonEnvelope({ alerts: [] });
+        }
+        if (url.includes("/api/v0/supply-chain/secret-scanning/alerts")) {
+          return jsonEnvelope({ alerts: [] });
+        }
+        if (url.includes("/api/v0/security/network/security-groups")) {
+          return jsonEnvelope({ total_matched: 0, security_groups: [] });
+        }
+        if (url.includes("/api/v0/security/trusted-advisor/checks/summary")) {
+          return jsonEnvelope({ summary: {} });
+        }
+        return new Response(JSON.stringify({ error: "not_found" }), { status: 404 });
+      }),
+    );
+
+    const { container } = render(
+      <SecurityWorkspace dataMode="live" initialTab="vulns" onOpenServiceStory={() => {}} />,
+    );
+
+    await waitFor(() => {
+      expect(container.textContent).toContain("Vulnerability findings could not be loaded");
+    });
+    expect(container.textContent).toContain("Findings store unavailable");
+    expect(container.textContent).not.toContain("No vulnerability findings returned.");
+  });
 });

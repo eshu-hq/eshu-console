@@ -672,4 +672,85 @@ describe("liveWorkspaces OpenAPI payload adapters", () => {
       detail: "Repository index is behind latest commit",
     });
   });
+
+  it("picks the older observed_at and lower truth level when story and stats tie on freshness severity", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.includes("/repositories/repo%3Atie-stale/story")) {
+          return new Response(
+            JSON.stringify({
+              data: { story: "Repo story" },
+              truth: {
+                level: "exact",
+                freshness: {
+                  state: "stale",
+                  observed_at: "2026-12-30T00:00:00Z",
+                  cause: "story_lag",
+                  detail: "Story index lagged",
+                },
+              },
+              error: null,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url.includes("/repositories/repo%3Atie-stale/stats")) {
+          return new Response(
+            JSON.stringify({
+              data: { file_count: 14, entity_count: 88, languages: ["go"] },
+              truth: {
+                level: "partial",
+                freshness: {
+                  state: "stale",
+                  observed_at: "2026-12-29T00:00:00Z",
+                  cause: "stats_lag",
+                  detail: "Stats index lagged",
+                },
+              },
+              error: null,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return jsonResponse({});
+      }),
+    );
+
+    const detail = await fetchLiveRepositoryDetail("repo:tie-stale");
+    expect(detail.status).toBe("ready");
+    expect(detail.truth?.level).toBe("partial");
+    expect(detail.truth?.freshness).toMatchObject({
+      state: "stale",
+      observed_at: "2026-12-29T00:00:00Z",
+      cause: "stats_lag",
+      detail: "Stats index lagged",
+    });
+  });
+
+  it("carries findings-only failure state on the security workbench model when other endpoints succeed", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.includes("/supply-chain/impact/findings")) {
+          return new Response(
+            JSON.stringify({
+              data: null,
+              truth: null,
+              error: { code: "upstream_unavailable", message: "Findings store unavailable" },
+            }),
+            { status: 503, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return jsonResponse({});
+      }),
+    );
+
+    const sec = await fetchLiveSecurityWorkbench();
+    expect(sec.status).toBe("ready");
+    expect(sec.data?.model.findings).toHaveLength(0);
+    expect(sec.data?.model.findingsReadiness).toBeNull();
+    expect(sec.data?.model.findingsStatus).toBe("degraded");
+    expect(sec.data?.model.findingsError).toBe("Findings store unavailable");
+  });
 });

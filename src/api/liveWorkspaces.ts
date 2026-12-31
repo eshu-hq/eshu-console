@@ -645,6 +645,37 @@ function freshnessSeverityRank(state?: string): number {
   }
 }
 
+function truthLevelRank(level?: TruthLevel): number {
+  switch (level) {
+    case "exact":
+      return 3;
+    case "derived":
+      return 2;
+    case "partial":
+      return 1;
+    case "not_observed":
+      return 0;
+    default:
+      return 0;
+  }
+}
+
+function lowerTruthLevel(a: TruthLevel, b: TruthLevel): TruthLevel {
+  return truthLevelRank(b) < truthLevelRank(a) ? b : a;
+}
+
+function parseIsoTimestampMs(raw?: string): number | null {
+  if (!raw || raw.trim() === "") return null;
+  const ms = Date.parse(raw);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function pickNonEmptyString(primary?: string, fallback?: string): string | undefined {
+  if (primary && primary.trim() !== "") return primary;
+  if (fallback && fallback.trim() !== "") return fallback;
+  return undefined;
+}
+
 function mergeDetailTruth(
   storyTruth: EshuTruth | null,
   statsTruth: EshuTruth | null,
@@ -652,31 +683,50 @@ function mergeDetailTruth(
   if (!storyTruth) return statsTruth;
   if (!statsTruth) return storyTruth;
 
+  const mergedLevel = lowerTruthLevel(storyTruth.level, statsTruth.level);
   const storyRank = freshnessSeverityRank(storyTruth.freshness?.state);
   const statsRank = freshnessSeverityRank(statsTruth.freshness?.state);
   if (statsRank > storyRank) {
     return {
       ...storyTruth,
-      level: statsTruth.level,
+      level: mergedLevel,
       freshness: statsTruth.freshness,
     };
   }
   if (storyRank > statsRank) {
-    return storyTruth;
+    return {
+      ...storyTruth,
+      level: mergedLevel,
+    };
   }
-  // Equal severity: prefer whichever carries cause/detail/observed_at.
+  // Equal severity: prefer the older valid observed_at timestamp and lower truth level.
   const storyF = storyTruth.freshness;
   const statsF = statsTruth.freshness;
-  if (!storyF && !statsF) return storyTruth;
+  if (!storyF && !statsF) {
+    return {
+      ...storyTruth,
+      level: mergedLevel,
+    };
+  }
+  const storyMs = parseIsoTimestampMs(storyF?.observed_at);
+  const statsMs = parseIsoTimestampMs(statsF?.observed_at);
+  const preferStats = statsMs !== null && (storyMs === null || statsMs < storyMs);
+  const primaryF = preferStats ? statsF : storyF;
+  const fallbackF = preferStats ? storyF : statsF;
+  const observedAt = pickNonEmptyString(primaryF?.observed_at, fallbackF?.observed_at);
+  const cause = pickNonEmptyString(primaryF?.cause, fallbackF?.cause);
+  const detail = pickNonEmptyString(primaryF?.detail, fallbackF?.detail);
+  const nextCheck = primaryF?.next_check ?? fallbackF?.next_check;
   return {
     ...storyTruth,
+    level: mergedLevel,
     freshness: {
-      ...statsF,
-      ...storyF,
-      observed_at: storyF?.observed_at ?? statsF?.observed_at,
-      cause: storyF?.cause ?? statsF?.cause,
-      detail: storyF?.detail ?? statsF?.detail,
-      next_check: storyF?.next_check ?? statsF?.next_check,
+      ...fallbackF,
+      ...primaryF,
+      ...(observedAt !== undefined ? { observed_at: observedAt } : {}),
+      ...(cause !== undefined ? { cause } : {}),
+      ...(detail !== undefined ? { detail } : {}),
+      ...(nextCheck !== undefined ? { next_check: nextCheck } : {}),
     },
   };
 }
@@ -877,6 +927,8 @@ export interface SecurityWorkbenchModel {
     readonly correlatesCodeAndCloud: boolean;
   }[];
   readonly findingsReadiness?: FindingsReadiness | null;
+  readonly findingsStatus?: "ready" | "degraded";
+  readonly findingsError?: string | null;
   readonly cveCorrelations: readonly CveCorrelationModel[];
   readonly toxicHosts: readonly {
     readonly uid: string;
@@ -1134,6 +1186,12 @@ export async function fetchLiveSecurityWorkbench(): Promise<ApiResult<LiveSecuri
   });
 
   const findingsData = asMap(findingsRes.data);
+  const findingsStatus: "ready" | "degraded" = findingsRes.status;
+  const findingsError =
+    findingsRes.status === "ready"
+      ? null
+      : (findingsRes.errorMessage ??
+        (findingsRes.httpStatus ? `HTTP ${findingsRes.httpStatus}` : "request failed"));
   const findingsReadiness =
     findingsRes.status === "ready" ? parseFindingsReadiness(findingsData.readiness) : null;
 
@@ -1294,6 +1352,8 @@ export async function fetchLiveSecurityWorkbench(): Promise<ApiResult<LiveSecuri
     topActions,
     findings,
     findingsReadiness,
+    findingsStatus,
+    findingsError,
     cveCorrelations: [],
     toxicHosts,
     secretsAndCodeql: [...secretAlerts, ...codeAlerts],

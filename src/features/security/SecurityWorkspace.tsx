@@ -47,6 +47,8 @@ const EMPTY_SECURITY_DATA: SecurityWorkbenchModel = {
   topActions: [],
   findings: [],
   findingsReadiness: null,
+  findingsStatus: "ready",
+  findingsError: null,
   cveCorrelations: [],
   toxicHosts: [],
   secretsAndCodeql: [],
@@ -55,6 +57,26 @@ const EMPTY_SECURITY_DATA: SecurityWorkbenchModel = {
 
 function isReadyFindingsState(state: string): boolean {
   return state === "ready_zero_findings" || state === "ready_with_findings";
+}
+
+function hasReadinessCoverageGaps(readiness: FindingsReadiness): boolean {
+  return readiness.unsupportedTargets.length > 0 || readiness.missingEvidence.length > 0;
+}
+
+function describeCoverageLimitedReady(readiness: FindingsReadiness): string {
+  const hasUnsupported = readiness.unsupportedTargets.length > 0;
+  const hasMissing = readiness.missingEvidence.length > 0;
+  const prefix =
+    readiness.state === "ready_zero_findings"
+      ? "Supply-chain vulnerability checks returned zero findings for evaluated targets only"
+      : "Supply-chain vulnerability findings cover evaluated targets only";
+  if (hasUnsupported && hasMissing) {
+    return `${prefix} — some targets are unsupported and required evidence is missing.`;
+  }
+  if (hasUnsupported) {
+    return `${prefix} — some targets are unsupported.`;
+  }
+  return `${prefix} — required evidence is missing.`;
 }
 
 function describeIncompleteReadiness(state: string): string {
@@ -84,7 +106,8 @@ function FindingsReadinessDetails({
   readonly readiness: FindingsReadiness;
 }): React.JSX.Element {
   const isReady = isReadyFindingsState(readiness.state);
-  if (isReady) {
+  const hasCoverageGaps = hasReadinessCoverageGaps(readiness);
+  if (isReady && !hasCoverageGaps) {
     return (
       <div
         role="status"
@@ -103,7 +126,9 @@ function FindingsReadinessDetails({
             <CheckCircle2 size={11} /> {readiness.state}
           </span>
           <span style={{ color: "var(--text)", fontWeight: 500 }}>
-            Supply-chain vulnerability checks completed with zero findings.
+            {readiness.state === "ready_zero_findings"
+              ? "Supply-chain vulnerability checks completed with zero findings."
+              : "Supply-chain vulnerability checks completed."}
           </span>
         </div>
         {readiness.evidenceFactsTotal !== null && readiness.evidenceFactsTotal > 0 ? (
@@ -131,7 +156,9 @@ function FindingsReadinessDetails({
           <AlertTriangle size={11} /> {readiness.state}
         </span>
         <span style={{ color: "#fde68a", fontWeight: 500 }}>
-          {describeIncompleteReadiness(readiness.state)}
+          {isReady
+            ? describeCoverageLimitedReady(readiness)
+            : describeIncompleteReadiness(readiness.state)}
         </span>
       </div>
       {readiness.missingEvidence.length > 0 ? (
@@ -165,7 +192,12 @@ function FindingsReadinessDetails({
           ))}
         </div>
       ) : null}
-      {readiness.freshness ? (
+      {readiness.evidenceFactsTotal !== null && readiness.evidenceFactsTotal > 0 ? (
+        <div className="mono" style={{ fontSize: 11, color: "var(--text-subtle)" }}>
+          Evaluated {readiness.evidenceFactsTotal.toLocaleString()} evidence facts
+          {readiness.freshness ? ` · freshness: ${readiness.freshness}` : ""}
+        </div>
+      ) : readiness.freshness ? (
         <div className="mono" style={{ fontSize: 11, color: "var(--text-subtle)" }}>
           freshness: {readiness.freshness}
         </div>
@@ -202,6 +234,12 @@ export function SecurityWorkspace({
   const liveSec = useAsyncResource(isLive, "security-live", fetchLiveSecurityWorkbench);
   const secData = isLive ? (liveSec.data?.model ?? EMPTY_SECURITY_DATA) : SECURITY_REAL_DATA;
   const findingsReadiness = isLive ? (liveSec.data?.model.findingsReadiness ?? null) : null;
+  const findingsFailed =
+    isLive && (liveSec.status === "degraded" || liveSec.data?.model.findingsStatus === "degraded");
+  const findingsFailureDetail =
+    liveSec.data?.model.findingsError ??
+    liveSec.errorMessage ??
+    (liveSec.httpStatus ? `HTTP ${liveSec.httpStatus}` : null);
 
   const posture = secData.posture;
   const computeTotal = Math.max(
@@ -669,8 +707,9 @@ ${activeCve.remediationCmd}
           </div>
 
           {findingsReadiness &&
-          filteredFindings.length > 0 &&
-          !isReadyFindingsState(findingsReadiness.state) ? (
+          secData.findings.length > 0 &&
+          (!isReadyFindingsState(findingsReadiness.state) ||
+            hasReadinessCoverageGaps(findingsReadiness)) ? (
             <div style={{ marginBottom: 12 }}>
               <FindingsReadinessDetails readiness={findingsReadiness} />
             </div>
@@ -700,12 +739,13 @@ ${activeCve.remediationCmd}
                         <span style={{ color: "var(--text-muted)" }}>
                           Loading supply-chain vulnerability findings…
                         </span>
+                      ) : findingsFailed ? (
+                        <span role="status" style={{ color: "#fde68a" }}>
+                          Vulnerability findings could not be loaded from /eshu-api
+                          {findingsFailureDetail ? `: ${findingsFailureDetail}` : "."}
+                        </span>
                       ) : findingsReadiness ? (
                         <FindingsReadinessDetails readiness={findingsReadiness} />
-                      ) : isLive && liveSec.status === "degraded" ? (
-                        <span style={{ color: "#fde68a" }}>
-                          Vulnerability findings could not be loaded from /eshu-api.
-                        </span>
                       ) : (
                         <span style={{ color: "var(--text-muted)" }}>
                           No vulnerability findings returned.
