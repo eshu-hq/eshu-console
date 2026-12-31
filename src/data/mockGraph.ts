@@ -81,20 +81,26 @@ export const FLEET_TRUTH = {
   freshnessSeconds: SYNTHETIC_FLEET.freshnessSeconds,
   truthLevel: "partial" as TruthLevel,
   trackedIssues: [
-    { repo: "eshu-api", id: "#928", title: "Reconciliations Postgres timeout & posture stall" },
-    { repo: "eshu-api", id: "#929", title: "Cloudflare edge 503 relay & DNS query timeout" },
     {
-      repo: "eshu-api",
-      id: "#930",
-      title: "Slow repo role_summary, service story & CVE correlation",
+      repo: "fixture",
+      id: " / reconciliation",
+      title: "Simulated reconciliation backlog in fixture mode",
     },
     {
-      repo: "eshu-api",
-      id: "#931",
-      title: "Status, queue, collector & replatforming target filter",
+      repo: "fixture",
+      id: " / edge-dns",
+      title: "Cloudflare edge collector unconfigured in fixture mode",
     },
-    { repo: "eshu", id: "#13512", title: "Security correlation bridges & proven service impact" },
-    { repo: "eshu", id: "#13513", title: "On-call deduplication/expiry & region normalization" },
+    {
+      repo: "fixture",
+      id: " / correlation",
+      title: "Synthetic security correlation and service-story sample set",
+    },
+    {
+      repo: "fixture",
+      id: " / on-call",
+      title: "Sample on-call schedule deduplication and region metadata",
+    },
   ],
 };
 
@@ -450,7 +456,7 @@ export const GRAPH_NODES: readonly GraphNode[] = [
       {
         label: "Cloudflare Edge Posture",
         status: "not_observed",
-        detail: "Tracked in eshu-api#929",
+        detail: "Cloudflare edge collector not configured",
       },
     ],
     metadata: { Provider: "AWS + Edge", TLS: "TLS 1.3", "Origin Bypass": "protected" },
@@ -493,7 +499,11 @@ export const GRAPH_NODES: readonly GraphNode[] = [
     rawFindings: 0,
     provenance: [
       { label: "Cloud Resource Summary", status: "proven", detail: "1,120 edge records indexed" },
-      { label: "DNS Record Drilldown", status: "not_observed", detail: "Tracked in eshu-api#929" },
+      {
+        label: "DNS Record Drilldown",
+        status: "not_observed",
+        detail: "Cloudflare edge collector not configured",
+      },
     ],
     metadata: { Provider: "Cloudflare", Zones: "8 active", WAF: "Managed OWASP" },
   },

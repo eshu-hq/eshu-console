@@ -1,4 +1,4 @@
-// First-run setup-phase helpers for the auth E2E (issue #4971, #12776, #12778).
+// First-run setup-phase helpers for the auth E2E.
 // They drive and assert the 4-step wizard a real operator walks through:
 //   1. Claim      — one-time generated credential OR ESHU_SETUP_TOKEN
 //   2. Super-user — editable super-user username + 12+ character password

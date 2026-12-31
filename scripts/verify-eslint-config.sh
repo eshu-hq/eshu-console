@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Wrapper around `npm run lint` that runs the production ESLint flat config
 # against the configured paths, then verifies the shrink-only console ESLint
-# ratchet against the git base ref when a prior baseline exists there (#3763, #12038).
+# ratchet against the git base ref when a prior baseline exists there.
 #
 # Used by the `lint` job in .github/workflows/ci.yml and local gates.
 
@@ -24,7 +24,7 @@ commit_exists() {
 maybe_fetch_base_ref() {
   local base_name="$1"
   [[ -z "${base_name}" ]] && return 0
-  # Never shallow a full clone: worktrees share one .git/shallow (#8032).
+  # Never shallow a full clone: worktrees share one .git/shallow.
   if commit_exists "origin/${base_name}" || commit_exists "${base_name}"; then
     return 0
   fi

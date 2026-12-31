@@ -1,6 +1,6 @@
 // ESLint flat config for the Eshu Console TypeScript surfaces.
 //
-// Goals (per eshu issue #3763):
+// Goals:
 //   * Catch unsafe / undisciplined TS before it lands.
 //   * Keep formatting decisions out of ESLint — Prettier owns those.
 //
@@ -72,7 +72,7 @@ export default tseslint.config(
       import: importPlugin,
     },
     rules: {
-      // Issue #3763 acceptance: no-console.
+      // Ban dev-time console calls in shipped bundles.
       //
       // console.log / console.info / console.debug are treated as a hard error
       // because they leak dev-time diagnostics into shipped bundles and have
@@ -102,7 +102,7 @@ export default tseslint.config(
         { name: "prompt", message: "Use an in-app form; prompt() blocks the renderer." },
       ],
 
-      // Issue #3763 acceptance: no-unused-vars.
+      // Reject unused bindings unless intentionally prefixed with `_`.
       // Underscore-prefixed bindings are intentional placeholders (callback
       // args, throwaway destructures) and stay allowed.
       "@typescript-eslint/no-unused-vars": [
@@ -114,7 +114,7 @@ export default tseslint.config(
         },
       ],
 
-      // Issue #3763 acceptance: import/order.
+      // Enforce deterministic import ordering.
       // Groups run external-then-internal-then-parent/sibling/index with one
       // blank line between groups and ascending alphabetical order inside a
       // group. Strict-but-boring: catches both dropped blank lines and quietly

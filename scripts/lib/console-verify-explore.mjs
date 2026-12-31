@@ -1,8 +1,8 @@
 // Seeded property/exploratory traversal over the Console feature map. Pure with
 // respect to the browser: it drives whatever session it is handed.
 //
-// Phase 1 opens every feature and runs its mapped interactions in order; a
-// missing target there means the map has drifted and fails the run. Phase 2 is
+// Pass 1 opens every feature and runs its mapped interactions in order; a
+// missing target there means the map has drifted and fails the run. Pass 2 is
 // a random walk (open, interaction, back, forward) where an interaction whose
 // target is not on the current page, or is covered by an overlay, is skipped.
 // The runtime invariants are checked after every transition.

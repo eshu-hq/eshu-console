@@ -46,6 +46,18 @@ describe("SecurityWorkspace", () => {
     expect(html).toContain("no_direct_code_to_cloud_artifact_bridge");
   });
 
+  it("renders Network & Edge tab with non-assertive Cloudflare status heading", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(SecurityWorkspace, {
+        initialTab: "network",
+        onOpenServiceStory: () => {},
+      }),
+    );
+    expect(html).toContain("Cloudflare Edge &amp; DNS (Status Not Queried)");
+    expect(html).not.toContain("Cloudflare Edge &amp; DNS Unavailable (Collector Unconfigured)");
+    expect(html).toContain("GET /api/v0/security/network/security-groups");
+  });
+
   it("fetches live security telemetry and does not leak synthetic findings when dataMode is live", async () => {
     const requestedUrls: string[] = [];
     vi.stubGlobal(

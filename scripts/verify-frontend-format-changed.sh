@@ -11,7 +11,7 @@ log() {
 # --advisory: optional non-blocking mode for manual/diagnostic runs that
 # reports Prettier drift and a missing node_modules/prettier as
 # `format: advisory:` lines and exits 0. Default (push hook, staged hook, and
-# CI) is strict and fails on both (#12038).
+# CI) is strict and fails on both.
 advisory=0
 mode="${ESHU_FORMAT_MODE:-branch}"
 for arg in "$@"; do
@@ -42,7 +42,7 @@ maybe_fetch_base_ref() {
   local base_name="$1"
   [[ -z "${base_name}" ]] && return 0
   # Never change the depth of a complete clone: every worktree shares one
-  # .git/shallow, so a --depth fetch from here shallows all of them (#8032).
+  # .git/shallow, so a --depth fetch from here shallows all of them.
   if commit_exists "origin/${base_name}" || commit_exists "${base_name}"; then
     return 0
   fi

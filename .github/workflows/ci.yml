@@ -14,6 +14,12 @@ env:
   ESHU_GO_IMAGE: ghcr.io/eshu-hq/ci-mirror-golang@sha256:e48d0fb2a2d1aa6959b08cc4424ac6ec0f166af3812b6beec13b56dfc401c674
 
 jobs:
+  public-hygiene:
+    name: Public-surface hygiene
+    permissions:
+      contents: read
+    uses: eshu-hq/.github/.github/workflows/public-hygiene.yml@343f038577d14aee2ea588ee4b85827cc0467a9c
+
   go:
     name: Go static server
     timeout-minutes: 15
