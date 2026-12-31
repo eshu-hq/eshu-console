@@ -16,7 +16,7 @@
 # (locally or from a private CI secret).
 #
 # Deliberately NOT matched: generic repository-id shapes and plain digit
-# runs. Both are dominated by synthetic and golden-corpus values, so a shape
+# runs. Both are dominated by synthetic fixture values, so a shape
 # guard would block legitimate fixtures. Real values belong only in the
 # external denylist described above.
 # shellcheck disable=SC2034 # consumed by the scripts that source this file

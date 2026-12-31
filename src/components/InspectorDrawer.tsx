@@ -326,7 +326,7 @@ export function InspectorDrawer({
 
           {!isLive ? (
             <>
-              <h2 className="section-label">Tracked Backend Fixes (Filed Today)</h2>
+              <h2 className="section-label">Fixture Mode Notes</h2>
               <div className="card">
                 {FLEET_TRUTH.trackedIssues.map((iss) => (
                   <div key={`${iss.repo}${iss.id}`} className="prov-row">

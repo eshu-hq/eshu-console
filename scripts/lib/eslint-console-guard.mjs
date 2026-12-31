@@ -1,5 +1,5 @@
 // eslint-console-guard.mjs — local ESLint plugin enforcing console page/admin
-// side-effect and timer discipline (#12038).
+// side-effect and timer discipline.
 //
 // Bans new raw useEffect(), setTimeout(), requestAnimationFrame(), and
 // requestIdleCallback() calls inside src/pages/** and
@@ -82,7 +82,7 @@ const noRawPageEffectsRule = {
     ],
     messages: {
       bannedPrimitive:
-        "Avoid raw {{primitive}}() in console pages/admin (found {{actual}}, baseline allows {{allowed}}). {{guidance}} (#12038).",
+        "Avoid raw {{primitive}}() in console pages/admin (found {{actual}}, baseline allows {{allowed}}). {{guidance}}.",
     },
   },
   create(context) {

@@ -1,5 +1,5 @@
 // authE2ECredential.ts — host-side wrapper around `eshu admin
-// initial-credential` for the browser-auth E2E runner (issue #4971 phase 2).
+// initial-credential` for the browser-auth E2E runner.
 //
 // The generated one-time bootstrap admin credential lives sealed in Postgres
 // (see go/internal/cli/admin/credential.go); the only supported way to

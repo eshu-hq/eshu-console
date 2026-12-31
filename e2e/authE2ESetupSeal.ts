@@ -1,5 +1,5 @@
 // authE2ESetupSeal.ts — setup-state, claim-mode, and permanent-seal helpers for
-// the browser-auth E2E (#12776, epic #12773). GET /api/v0/auth/setup-state is
+// the browser-auth E2E. GET /api/v0/auth/setup-state is
 // public; once the wizard's step 4 calls POST /api/v0/auth/setup/complete the
 // deployment records setup_completed_at and every pre-auth setup route answers
 // 410 Gone — across `eshu admin reset-initial-credential`, and until an

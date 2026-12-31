@@ -1,5 +1,5 @@
 // totpCode.ts — pure RFC 6238 TOTP code generator for the browser-auth E2E
-// harness (issue #5073, Flow B: a LOCAL member enrolls TOTP via POST
+// harness (Flow B: a LOCAL member enrolls TOTP via POST
 // /api/v0/auth/local/mfa/totp/begin then must prove a live code at POST
 // /api/v0/auth/local/mfa/totp/confirm and POST /api/v0/auth/local/login).
 // There is no TOTP generator anywhere else in this harness, and the task

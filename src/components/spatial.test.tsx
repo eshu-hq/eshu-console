@@ -74,6 +74,7 @@ describe("spatial Atlas components", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Evidence" }));
     expect(container.textContent).toContain("Live /eshu-api");
     expect(container.textContent).not.toContain("Tracked Backend Fixes");
+    expect(container.textContent).not.toContain("Fixture Mode Notes");
   });
 
   it("renders CommandPalette dialog markup when closed without throwing", () => {

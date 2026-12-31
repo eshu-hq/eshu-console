@@ -1,5 +1,5 @@
 // verify-eslint-ratchet.mjs — shrink-only ratchet verifier for console ESLint
-// suppressions and pre-existing raw page/admin side-effect calls (#12038).
+// suppressions and pre-existing raw page/admin side-effect calls.
 //
 // Why this runs alongside ESLint:
 //   1. A top-of-file `/* eslint-disable */` silences ESLint rules inside that
@@ -296,7 +296,7 @@ function main() {
     const payload = {
       version: "v1",
       description:
-        "Shrink-only ESLint ratchet baseline for console pages/admin raw side-effect primitives and eslint-disable comments (#12038). Counts may only decrease.",
+        "Shrink-only ESLint ratchet baseline for console pages/admin raw side-effect primitives and eslint-disable comments. Counts may only decrease.",
       ...actual,
     };
     writeFileSync(args.baseline, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
@@ -321,14 +321,14 @@ function main() {
   if (errors.length === 0) {
     if (actual.eslintDisable.maxTotal > baseline.eslintDisable.maxTotal) {
       errors.push(
-        `eslint-disable total (${actual.eslintDisable.maxTotal}) exceeds baseline cap (${baseline.eslintDisable.maxTotal}); fix the underlying rule violation instead of adding eslint-disable (#12038)`,
+        `eslint-disable total (${actual.eslintDisable.maxTotal}) exceeds baseline cap (${baseline.eslintDisable.maxTotal}); fix the underlying rule violation instead of adding eslint-disable`,
       );
     }
     for (const [file, count] of Object.entries(actual.eslintDisable.files)) {
       const allowed = baseline.eslintDisable.files[file] ?? 0;
       if (count > allowed) {
         errors.push(
-          `${file}: found ${count} eslint-disable comment(s), baseline allows ${allowed}; fix the rule violation instead of suppressing it (#12038)`,
+          `${file}: found ${count} eslint-disable comment(s), baseline allows ${allowed}; fix the rule violation instead of suppressing it`,
         );
       }
     }
@@ -338,7 +338,7 @@ function main() {
       const cap = baseline.pagesRawEffectTimer.maxTotals[primitive] ?? 0;
       if (total > cap) {
         errors.push(
-          `console pages/admin raw ${primitive}() total (${total}) exceeds baseline cap (${cap}); extract to src/hooks/ or src/lib/ (#12038)`,
+          `console pages/admin raw ${primitive}() total (${total}) exceeds baseline cap (${cap}); extract to src/hooks/ or src/lib/`,
         );
       }
     }
@@ -348,7 +348,7 @@ function main() {
         const allowed = allowedEntry[primitive] ?? 0;
         if (count > allowed) {
           errors.push(
-            `${file}: found ${count} raw ${primitive}() call(s), baseline allows ${allowed}; extract to src/hooks/ or src/lib/ (#12038)`,
+            `${file}: found ${count} raw ${primitive}() call(s), baseline allows ${allowed}; extract to src/hooks/ or src/lib/`,
           );
         }
       }

@@ -1,4 +1,4 @@
-// Unit tests for totpCode.ts's pure RFC 6238 TOTP math (issue #5073). These
+// Unit tests for totpCode.ts's pure RFC 6238 TOTP math. These
 // pin the implementation against the RFC 6238 Appendix B SHA1 known-answer
 // vectors (the same vectors go/internal/totp/totp_test.go verifies the
 // server side against) so a transcription bug in the dynamic-truncation or
