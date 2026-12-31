@@ -980,7 +980,7 @@ ${activeCve.remediationCmd}
         <TabsPanel value="network" className="tabs-panel">
           <div className="cve-box dashed-warn" style={{ marginBottom: 14 }}>
             <div style={{ fontWeight: 600, color: "#fde68a" }}>
-              Cloudflare Edge &amp; DNS Unavailable (Collector Unconfigured)
+              Cloudflare Edge &amp; DNS (Status Not Queried)
             </div>
             <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
               GET /api/v0/security/edge/cloudflare returns 503 when unconfigured; AWS Security

@@ -77,6 +77,26 @@ describe("spatial Atlas components", () => {
     expect(container.textContent).not.toContain("Fixture Mode Notes");
   });
 
+  it("renders InspectorDrawer in fixture mode Evidence tab with Fixture Mode Notes", () => {
+    const { container } = render(
+      <InspectorDrawer
+        dataMode="fixtures"
+        node={GRAPH_NODES[0]}
+        nodes={GRAPH_NODES}
+        edges={GRAPH_EDGES}
+        viewMode="globe"
+        onFocusGraph={() => {}}
+        onSelectNode={() => {}}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: "Evidence" }));
+    expect(container.textContent).toContain("Fixture Mode Notes");
+    expect(container.textContent).toContain("fixture / reconciliation");
+    expect(container.textContent).toContain("Simulated reconciliation backlog in fixture mode");
+    expect(container.textContent).toContain("fixture / edge-dns");
+  });
+
   it("renders CommandPalette dialog markup when closed without throwing", () => {
     const html = renderToStaticMarkup(
       React.createElement(CommandPalette, {
