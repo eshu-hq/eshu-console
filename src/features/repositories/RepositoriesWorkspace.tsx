@@ -1,9 +1,10 @@
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Toggle } from "@ui-sdk/react/toggle";
-import { ArrowRight, Download } from "lucide-react";
+import { AlertTriangle, ArrowRight, CheckCircle2, Download } from "lucide-react";
 import { useMemo, useState } from "react";
 import type React from "react";
 
+import type { EshuTruthFreshness } from "../../api/client";
 import { fetchLiveRepositoriesHub, fetchLiveRepositoryDetail } from "../../api/liveWorkspaces";
 import { REPOSITORIES_REAL_DATA } from "../../data/realShapeFixtures";
 import { useAsyncResource } from "../../hooks/useAsyncResource";
@@ -13,6 +14,89 @@ interface Props {
   readonly dataMode?: "live" | "fixtures";
   readonly onOpenServiceStory: (serviceId: string) => void;
   readonly onOpenBlastGraph: () => void;
+}
+
+function isFreshState(state?: string): boolean {
+  return (state ?? "").trim().toLowerCase() === "fresh";
+}
+
+function describeFreshnessHeading(state: string): string {
+  switch (state.trim().toLowerCase()) {
+    case "stale":
+      return "Repository data is stale";
+    case "building":
+      return "Repository data is still building";
+    case "unavailable":
+      return "Repository freshness is unavailable";
+    default:
+      return `Repository freshness: ${state}`;
+  }
+}
+
+function RepositoryFreshnessNotice({
+  freshness,
+  scopeLabel,
+}: {
+  readonly freshness: EshuTruthFreshness;
+  readonly scopeLabel?: string;
+}): React.JSX.Element | null {
+  const state = (freshness.state ?? "").trim();
+  if (!state) return null;
+
+  if (isFreshState(state)) {
+    return (
+      <div
+        role="status"
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 8,
+          flexWrap: "wrap",
+          marginTop: 8,
+        }}
+      >
+        <span className="pill proven">
+          <CheckCircle2 size={11} /> Fresh
+        </span>
+        {freshness.observed_at ? (
+          <span className="mono" style={{ fontSize: 11, color: "var(--text-subtle)" }}>
+            Last observed: {freshness.observed_at}
+          </span>
+        ) : null}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      role="status"
+      className="cve-box dashed-warn"
+      style={{ marginTop: 8, marginBottom: 4, display: "flex", flexDirection: "column", gap: 4 }}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <span className="pill warn">
+          <AlertTriangle size={11} /> {state}
+        </span>
+        <span style={{ color: "#fde68a", fontWeight: 500 }}>
+          {scopeLabel ? `${scopeLabel}: ` : ""}
+          {describeFreshnessHeading(state)}
+        </span>
+      </div>
+      {freshness.observed_at ? (
+        <div className="mono" style={{ fontSize: 11, color: "var(--text-muted)" }}>
+          Last observed: {freshness.observed_at}
+        </div>
+      ) : null}
+      {freshness.cause ? (
+        <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
+          Cause: <span className="mono">{freshness.cause}</span>
+        </div>
+      ) : null}
+      {freshness.detail && freshness.detail !== freshness.cause ? (
+        <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>{freshness.detail}</div>
+      ) : null}
+    </div>
+  );
 }
 
 export function RepositoriesWorkspace({
@@ -100,6 +184,12 @@ export function RepositoriesWorkspace({
     };
   }, [baseSelectedRepo, isLive, liveDetail.data]);
 
+  const hubFreshness = isLive ? (liveHub.truth?.freshness ?? null) : null;
+  const detailFreshness =
+    isLive && selectedRepo && liveDetail.data?.repoId === selectedRepo.id
+      ? (liveDetail.truth?.freshness ?? null)
+      : null;
+
   return (
     <div className="workspace-scroll">
       <div className="panel-head" style={{ marginBottom: 14 }}>
@@ -129,6 +219,12 @@ export function RepositoriesWorkspace({
       {isLive && liveHub.status === "degraded" ? (
         <div className="cve-box dashed-warn" style={{ color: "#fde68a", fontSize: 12 }}>
           Live repositories unavailable: {liveHub.errorMessage ?? `HTTP ${liveHub.httpStatus}`}
+        </div>
+      ) : null}
+
+      {hubFreshness?.state && !isFreshState(hubFreshness.state) ? (
+        <div style={{ marginBottom: 10 }}>
+          <RepositoryFreshnessNotice freshness={hubFreshness} scopeLabel="Repository catalog" />
         </div>
       ) : null}
 
@@ -283,6 +379,7 @@ export function RepositoriesWorkspace({
                 >
                   {selectedRepo.id}
                 </div>
+                {detailFreshness ? <RepositoryFreshnessNotice freshness={detailFreshness} /> : null}
                 {isLive &&
                 liveDetail.data?.repoId === selectedRepo.id &&
                 liveDetail.data.summary ? (

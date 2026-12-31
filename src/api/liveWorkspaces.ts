@@ -630,6 +630,57 @@ export interface LiveRepoDetail {
   readonly workloads: number;
 }
 
+function freshnessSeverityRank(state?: string): number {
+  switch ((state ?? "").trim().toLowerCase()) {
+    case "unavailable":
+      return 4;
+    case "stale":
+      return 3;
+    case "building":
+      return 2;
+    case "fresh":
+      return 1;
+    default:
+      return (state ?? "").trim() !== "" ? 2 : 0;
+  }
+}
+
+function mergeDetailTruth(
+  storyTruth: EshuTruth | null,
+  statsTruth: EshuTruth | null,
+): EshuTruth | null {
+  if (!storyTruth) return statsTruth;
+  if (!statsTruth) return storyTruth;
+
+  const storyRank = freshnessSeverityRank(storyTruth.freshness?.state);
+  const statsRank = freshnessSeverityRank(statsTruth.freshness?.state);
+  if (statsRank > storyRank) {
+    return {
+      ...storyTruth,
+      level: statsTruth.level,
+      freshness: statsTruth.freshness,
+    };
+  }
+  if (storyRank > statsRank) {
+    return storyTruth;
+  }
+  // Equal severity: prefer whichever carries cause/detail/observed_at.
+  const storyF = storyTruth.freshness;
+  const statsF = statsTruth.freshness;
+  if (!storyF && !statsF) return storyTruth;
+  return {
+    ...storyTruth,
+    freshness: {
+      ...statsF,
+      ...storyF,
+      observed_at: storyF?.observed_at ?? statsF?.observed_at,
+      cause: storyF?.cause ?? statsF?.cause,
+      detail: storyF?.detail ?? statsF?.detail,
+      next_check: storyF?.next_check ?? statsF?.next_check,
+    },
+  };
+}
+
 export async function fetchLiveRepositoryDetail(
   repoId: string,
 ): Promise<ApiResult<LiveRepoDetail>> {
@@ -643,7 +694,7 @@ export async function fetchLiveRepositoryDetail(
     return {
       status: "degraded",
       data: null,
-      truth: storyRes.truth,
+      truth: mergeDetailTruth(storyRes.truth, statsRes.truth),
       latencyMs: Math.max(storyRes.latencyMs, statsRes.latencyMs),
       httpStatus: storyRes.httpStatus || statsRes.httpStatus,
       errorMessage: storyRes.errorMessage ?? statsRes.errorMessage,
@@ -694,7 +745,7 @@ export async function fetchLiveRepositoryDetail(
       serviceId,
       workloads: asNum(depOverview.workload_count, workloadsArr.length),
     },
-    truth: storyRes.truth ?? statsRes.truth,
+    truth: mergeDetailTruth(storyRes.truth, statsRes.truth),
     latencyMs: Math.max(storyRes.latencyMs, statsRes.latencyMs),
     httpStatus: 200,
   };
@@ -737,6 +788,22 @@ export interface CveCorrelationModel {
   };
   readonly missingBridges: readonly { readonly code: string; readonly explanation: string }[];
   readonly remediationCmd: string;
+}
+
+export interface FindingsUnsupportedTarget {
+  readonly targetKind: string;
+  readonly reason: string;
+  readonly count: number;
+  readonly ecosystem?: string;
+}
+
+export interface FindingsReadiness {
+  readonly state: string;
+  readonly freshness: string | null;
+  readonly missingEvidence: readonly string[];
+  readonly incompleteReasons: readonly string[];
+  readonly unsupportedTargets: readonly FindingsUnsupportedTarget[];
+  readonly evidenceFactsTotal: number | null;
 }
 
 export interface SecurityWorkbenchModel {
@@ -809,6 +876,7 @@ export interface SecurityWorkbenchModel {
     readonly remediation: string;
     readonly correlatesCodeAndCloud: boolean;
   }[];
+  readonly findingsReadiness?: FindingsReadiness | null;
   readonly cveCorrelations: readonly CveCorrelationModel[];
   readonly toxicHosts: readonly {
     readonly uid: string;
@@ -928,6 +996,50 @@ function buildCorrelationCoverage(cov: JsonMap): readonly {
   ];
 }
 
+function parseFindingsReadiness(raw: unknown): FindingsReadiness | null {
+  const r = asMap(raw);
+  const state = asStr(r.readiness_state || r.state);
+  if (!state) return null;
+
+  const missingEvidence = [
+    ...new Set(
+      asArr(r.missing_evidence)
+        .map((x) => asStr(x))
+        .filter(Boolean),
+    ),
+  ];
+  const incompleteReasons = [
+    ...new Set(
+      [...asArr(r.incomplete_reasons), ...asArr(r.reasons)].map((x) => asStr(x)).filter(Boolean),
+    ),
+  ];
+  const unsupportedTargets: FindingsUnsupportedTarget[] = asArr(r.unsupported_targets)
+    .map((item) => {
+      const m = asMap(item);
+      const targetKind = asStr(m.target_kind);
+      const reason = asStr(m.reason);
+      if (!targetKind && !reason) return null;
+      const eco = asStr(m.ecosystem);
+      return {
+        targetKind: targetKind || "target",
+        reason: reason || "unsupported",
+        count: Math.max(1, asNum(m.count, 1)),
+        ...(eco ? { ecosystem: eco } : {}),
+      };
+    })
+    .filter((x): x is FindingsUnsupportedTarget => x !== null);
+
+  const counts = asMap(r.counts);
+  return {
+    state,
+    freshness: asStr(r.freshness) || null,
+    missingEvidence,
+    incompleteReasons,
+    unsupportedTargets,
+    evidenceFactsTotal: asOptNum(counts.evidence_facts_total),
+  };
+}
+
 export async function fetchLiveSecurityWorkbench(): Promise<ApiResult<LiveSecurityBundle>> {
   const started = performance.now();
   const [
@@ -1021,7 +1133,11 @@ export async function fetchLiveSecurityWorkbench(): Promise<ApiResult<LiveSecuri
     };
   });
 
-  const findings = asArr(asMap(findingsRes.data).findings).map((item, idx) => {
+  const findingsData = asMap(findingsRes.data);
+  const findingsReadiness =
+    findingsRes.status === "ready" ? parseFindingsReadiness(findingsData.readiness) : null;
+
+  const findings = asArr(findingsData.findings).map((item, idx) => {
     const m = asMap(item);
     const rem = asMap(m.remediation);
     const prov = asMap(m.provenance);
@@ -1177,6 +1293,7 @@ export async function fetchLiveSecurityWorkbench(): Promise<ApiResult<LiveSecuri
     },
     topActions,
     findings,
+    findingsReadiness,
     cveCorrelations: [],
     toxicHosts,
     secretsAndCodeql: [...secretAlerts, ...codeAlerts],

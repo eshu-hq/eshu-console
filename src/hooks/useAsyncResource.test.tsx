@@ -19,6 +19,8 @@ function Harness({
     <div>
       <span data-testid="status">{res.status}</span>
       <span data-testid="data">{res.data ?? ""}</span>
+      <span data-testid="truth-freshness-state">{res.truth?.freshness?.state ?? ""}</span>
+      <span data-testid="truth-freshness-cause">{res.truth?.freshness?.cause ?? ""}</span>
       <span data-testid="error">{res.errorMessage ?? ""}</span>
     </div>
   );
@@ -112,5 +114,63 @@ describe("useAsyncResource", () => {
       expect(screen.getByTestId("status").textContent).toBe("degraded");
     });
     expect(screen.getByTestId("error").textContent).toContain("unexpected normalizer crash");
+  });
+
+  it("preserves envelope truth metadata and clears it on key change", async () => {
+    let resolveNext!: (val: ApiResult<string>) => void;
+    const nextPromise = new Promise<ApiResult<string>>((r) => {
+      resolveNext = r;
+    });
+
+    const { rerender } = render(
+      <Harness
+        enabled={true}
+        resourceKey="repo-1"
+        fetcher={() =>
+          Promise.resolve({
+            status: "ready",
+            data: "repo-detail",
+            truth: {
+              level: "partial",
+              freshness: {
+                state: "stale",
+                observed_at: "2026-12-29T08:15:00Z",
+                cause: "collector_lag",
+              },
+            },
+            latencyMs: 14,
+            httpStatus: 200,
+          })
+        }
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("status").textContent).toBe("ready");
+    });
+    expect(screen.getByTestId("truth-freshness-state").textContent).toBe("stale");
+    expect(screen.getByTestId("truth-freshness-cause").textContent).toBe("collector_lag");
+
+    rerender(<Harness enabled={true} resourceKey="repo-2" fetcher={() => nextPromise} />);
+    expect(screen.getByTestId("truth-freshness-state").textContent).toBe("");
+    expect(screen.getByTestId("truth-freshness-cause").textContent).toBe("");
+
+    resolveNext({
+      status: "ready",
+      data: "repo-2-detail",
+      truth: {
+        level: "exact",
+        freshness: {
+          state: "fresh",
+          observed_at: "2026-12-30T10:00:00Z",
+        },
+      },
+      latencyMs: 9,
+      httpStatus: 200,
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("truth-freshness-state").textContent).toBe("fresh");
+    });
   });
 });

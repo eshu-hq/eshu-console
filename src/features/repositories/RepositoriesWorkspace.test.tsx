@@ -150,4 +150,99 @@ describe("RepositoriesWorkspace", () => {
       expect(container.textContent).toContain("live-org/live-only");
     });
   });
+
+  it("renders fresh vs stale repository truth.freshness with observed_at and cause", async () => {
+    const stubRepoApi = (detailTruth: Record<string, unknown>) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: string | URL) => {
+          const url = String(input);
+          if (url.includes("/api/v0/repositories/language-inventory")) {
+            return jsonEnvelope({
+              languages: [{ language: "go", repository_count: 1, file_count: 40 }],
+            });
+          }
+          if (url.includes("/api/v0/repositories/repo%3Aledger/story")) {
+            return new Response(
+              JSON.stringify({
+                data: { story: "Ledger repository story." },
+                truth: detailTruth,
+                error: null,
+              }),
+              { status: 200, headers: { "Content-Type": "application/json" } },
+            );
+          }
+          if (url.includes("/api/v0/repositories/repo%3Aledger/stats")) {
+            return new Response(
+              JSON.stringify({
+                data: { file_count: 40, entity_count: 120, languages: ["go"] },
+                truth: detailTruth,
+                error: null,
+              }),
+              { status: 200, headers: { "Content-Type": "application/json" } },
+            );
+          }
+          if (url.includes("/api/v0/repositories")) {
+            return jsonEnvelope({
+              total: 1,
+              repositories: [{ id: "repo:ledger", name: "ledger", repo_slug: "live-org/ledger" }],
+            });
+          }
+          return new Response(JSON.stringify({ error: "not_found" }), { status: 404 });
+        }),
+      );
+    };
+
+    // Case 1: Fresh repository data
+    stubRepoApi({
+      level: "exact",
+      freshness: {
+        state: "fresh",
+        observed_at: "2026-12-30T11:30:00Z",
+      },
+    });
+
+    const freshRender = render(
+      <RepositoriesWorkspace
+        dataMode="live"
+        onOpenServiceStory={() => {}}
+        onOpenBlastGraph={() => {}}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(freshRender.container.textContent).toContain("2026-12-30T11:30:00Z");
+    });
+    expect(freshRender.container.textContent).toMatch(/fresh/i);
+    expect(freshRender.container.textContent).not.toMatch(/stale/i);
+
+    freshRender.unmount();
+    vi.restoreAllMocks();
+
+    // Case 2: Stale repository data with observed_at and cause
+    stubRepoApi({
+      level: "partial",
+      freshness: {
+        state: "stale",
+        observed_at: "2026-12-29T08:15:00Z",
+        cause: "collector_lag",
+        detail: "Waiting for repository sync to catch up",
+      },
+    });
+
+    const staleRender = render(
+      <RepositoriesWorkspace
+        dataMode="live"
+        onOpenServiceStory={() => {}}
+        onOpenBlastGraph={() => {}}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(staleRender.container.textContent).toContain("2026-12-29T08:15:00Z");
+    });
+    expect(staleRender.container.textContent).toMatch(/stale/i);
+    expect(staleRender.container.textContent).toContain("collector_lag");
+    expect(staleRender.container.textContent).toContain("Waiting for repository sync to catch up");
+  });
 });

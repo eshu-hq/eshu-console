@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { ApiResult } from "../api/client";
+import type { ApiResult, EshuTruth } from "../api/client";
 
 export interface AsyncResourceState<T> {
   readonly status: "idle" | "loading" | "ready" | "degraded";
   readonly data: T | null;
+  readonly truth: EshuTruth | null;
   readonly errorMessage: string | null;
   readonly httpStatus: number;
   readonly latencyMs: number;
@@ -25,6 +26,7 @@ export function useAsyncResource<T>(
   const [state, setState] = useState<Omit<AsyncResourceState<T>, "reload">>(() => ({
     status: enabled ? "loading" : "idle",
     data: null,
+    truth: null,
     errorMessage: null,
     httpStatus: 0,
     latencyMs: 0,
@@ -40,6 +42,7 @@ export function useAsyncResource<T>(
       setState({
         status: "idle",
         data: null,
+        truth: null,
         errorMessage: null,
         httpStatus: 0,
         latencyMs: 0,
@@ -55,6 +58,7 @@ export function useAsyncResource<T>(
       ...prev,
       status: "loading",
       data: keyChanged ? null : prev.data,
+      truth: keyChanged ? null : prev.truth,
       errorMessage: null,
     }));
 
@@ -65,6 +69,7 @@ export function useAsyncResource<T>(
         setState({
           status: res.status === "ready" ? "ready" : "degraded",
           data: res.data,
+          truth: res.truth,
           errorMessage: res.errorMessage ?? null,
           httpStatus: res.httpStatus,
           latencyMs: res.latencyMs,
@@ -75,6 +80,7 @@ export function useAsyncResource<T>(
         setState({
           status: "degraded",
           data: null,
+          truth: null,
           errorMessage: err instanceof Error ? err.message : String(err),
           httpStatus: 0,
           latencyMs: 0,

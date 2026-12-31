@@ -6,16 +6,26 @@ import { isValidTraceparent, resolveTraceparent, TRACEPARENT_HEADER } from "./tr
 
 export type TruthLevel = "exact" | "derived" | "partial" | "not_observed";
 
+export interface EshuTruthFreshness {
+  readonly state?: string;
+  readonly observed_at?: string;
+  readonly detail?: string;
+  readonly cause?: string;
+  readonly next_check?: {
+    readonly tool?: string;
+    readonly route?: string;
+    readonly reason?: string;
+    readonly params?: Readonly<Record<string, string>>;
+  };
+}
+
 export interface EshuTruth {
   readonly level: TruthLevel;
   readonly capability?: string;
   readonly profile?: string;
   readonly basis?: string;
   readonly reason?: string;
-  readonly freshness?: {
-    readonly state?: string;
-    readonly observed_at?: string;
-  };
+  readonly freshness?: EshuTruthFreshness;
 }
 
 export interface EshuError {

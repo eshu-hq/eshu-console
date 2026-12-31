@@ -192,4 +192,118 @@ describe("SecurityWorkspace", () => {
     expect(container.textContent).not.toContain("CVE-2026-00912");
     expect(container.textContent).not.toContain("98.2%");
   });
+
+  it("distinguishes ready_zero_findings from evidence_incomplete in the empty vulnerability table", async () => {
+    const stubSecurityApi = (readiness: Record<string, unknown>) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: string | URL) => {
+          const url = String(input);
+          if (url.includes("/api/v0/supply-chain/impact/findings")) {
+            return jsonEnvelope({
+              findings: [],
+              readiness,
+            });
+          }
+          if (url.includes("/api/v0/security/posture")) {
+            return jsonEnvelope({
+              code_supply_chain: { total_findings: 0, affected_findings: 0 },
+              cloud_findings: { total_findings: 0 },
+              toxic_hosts: { total_findings: 0, unique_hosts: 0 },
+              hardcoded_secrets: { candidate_count: 0 },
+              correlation_coverage: {},
+            });
+          }
+          if (url.includes("/api/v0/security/remediation/top-actions")) {
+            return jsonEnvelope({ actions: [] });
+          }
+          if (url.includes("/api/v0/security/compute-posture/summary")) {
+            return jsonEnvelope({ totals: {} });
+          }
+          if (url.includes("/api/v0/security/toxic-combinations")) {
+            return jsonEnvelope({ findings: [] });
+          }
+          if (url.includes("/api/v0/supply-chain/code-scanning/alerts")) {
+            return jsonEnvelope({ alerts: [] });
+          }
+          if (url.includes("/api/v0/supply-chain/secret-scanning/alerts")) {
+            return jsonEnvelope({ alerts: [] });
+          }
+          if (url.includes("/api/v0/security/network/security-groups")) {
+            return jsonEnvelope({ total_matched: 0, security_groups: [] });
+          }
+          if (url.includes("/api/v0/security/trusted-advisor/checks/summary")) {
+            return jsonEnvelope({ summary: {} });
+          }
+          return new Response(JSON.stringify({ error: "not_found" }), { status: 404 });
+        }),
+      );
+    };
+
+    // Case 1: Checks finished cleanly with zero findings
+    stubSecurityApi({
+      readiness_state: "ready_zero_findings",
+      freshness: "fresh",
+      missing_evidence: [],
+      incomplete_reasons: [],
+      counts: { findings_returned: 0, findings_truncated: false, evidence_facts_total: 42 },
+    });
+
+    const readyRender = render(
+      <SecurityWorkspace dataMode="live" initialTab="vulns" onOpenServiceStory={() => {}} />,
+    );
+    await waitFor(() => {
+      expect(readyRender.container.textContent).toContain("ready_zero_findings");
+    });
+    expect(readyRender.container.textContent).toMatch(/checks completed/i);
+    expect(readyRender.container.textContent).not.toMatch(/did not finish/i);
+
+    readyRender.unmount();
+    vi.restoreAllMocks();
+
+    // Case 2: Evidence incomplete with missing evidence reasons
+    stubSecurityApi({
+      readiness_state: "evidence_incomplete",
+      freshness: "partial",
+      missing_evidence: ["advisory_sources", "sbom_or_image_evidence"],
+      incomplete_reasons: ["osv:failed:alpine:v3.17"],
+      counts: { findings_returned: 0, findings_truncated: false, evidence_facts_total: 0 },
+    });
+
+    const incompleteRender = render(
+      <SecurityWorkspace dataMode="live" initialTab="vulns" onOpenServiceStory={() => {}} />,
+    );
+    await waitFor(() => {
+      expect(incompleteRender.container.textContent).toContain("evidence_incomplete");
+    });
+    expect(incompleteRender.container.textContent).toMatch(/did not finish/i);
+    expect(incompleteRender.container.textContent).toContain("advisory_sources");
+    expect(incompleteRender.container.textContent).toContain("sbom_or_image_evidence");
+    expect(incompleteRender.container.textContent).toContain("osv:failed:alpine:v3.17");
+    expect(incompleteRender.container.textContent).not.toContain("ready_zero_findings");
+
+    incompleteRender.unmount();
+    vi.restoreAllMocks();
+
+    // Case 3: Target collection still in progress (target_incomplete)
+    stubSecurityApi({
+      readiness_state: "target_incomplete",
+      freshness: "pending",
+      missing_evidence: ["target_collection_incomplete"],
+      incomplete_reasons: ["osv:pending:debian:12"],
+      counts: { findings_returned: 0, findings_truncated: false, evidence_facts_total: 4 },
+    });
+
+    const targetIncompleteRender = render(
+      <SecurityWorkspace dataMode="live" initialTab="vulns" onOpenServiceStory={() => {}} />,
+    );
+    await waitFor(() => {
+      expect(targetIncompleteRender.container.textContent).toContain("target_incomplete");
+    });
+    expect(targetIncompleteRender.container.textContent).toMatch(
+      /target collection is still in progress/i,
+    );
+    expect(targetIncompleteRender.container.textContent).toContain("target_collection_incomplete");
+    expect(targetIncompleteRender.container.textContent).toContain("osv:pending:debian:12");
+  });
 });
