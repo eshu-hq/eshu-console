@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: MIT
 // OpenAPI-verified live loaders & view-model normalizers for all 6 Eshu Console v2 workspaces.
 
-import { eshuClient, type ApiResult, type EshuTruth, type TruthLevel } from "./client";
-import type {
-  GraphEdge,
-  GraphNode,
-  NodeLayer,
-  TruthLevel as GraphTruthLevel,
-} from "../data/mockGraph";
+import {
+  eshuClient,
+  isTruthLevel,
+  type ApiResult,
+  type EshuTruth,
+  type ProvenanceRulePack,
+  type RulePackDetail,
+  type RulePackSummary,
+  type TruthLevel,
+} from "./client";
+import type { GraphEdge, GraphNode, NodeLayer } from "../data/mockGraph";
 import type { OnCallResponder } from "../utils/exportDossier";
 
 type JsonMap = Record<string, unknown>;
@@ -34,6 +38,53 @@ function asOptNum(v: unknown): number | null {
 
 function asBool(v: unknown): boolean {
   return v === true;
+}
+
+function asOptStr(v: unknown): string | undefined {
+  const s = asStr(v);
+  return s === "" ? undefined : s;
+}
+
+function asOptTruthLevel(v: unknown): TruthLevel | undefined {
+  const s = asStr(v).toLowerCase();
+  return isTruthLevel(s) ? s : undefined;
+}
+
+// Parses an optional rule_pack provenance object. A pack without a name is not
+// provenance we can attribute, so it is dropped rather than rendered blank.
+export function parseProvenanceRulePack(raw: unknown): ProvenanceRulePack | undefined {
+  const m = asMap(raw);
+  const name = asStr(m.name);
+  if (!name) return undefined;
+  const matched = asArr(m.matched_rules)
+    .map((r) => asStr(r))
+    .filter(Boolean);
+  return {
+    name,
+    version: asOptStr(m.version),
+    pack_digest: asOptStr(m.pack_digest),
+    truth_level: asOptTruthLevel(m.truth_level),
+    evidence_source: asOptStr(m.evidence_source),
+    matched_rules: matched.length > 0 ? matched : undefined,
+  };
+}
+
+// Reads rule_pack from an item, falling back to item.provenance.rule_pack and
+// item.truth.rule_pack, which is where the API nests it on some read models.
+function itemRulePack(m: JsonMap): ProvenanceRulePack | undefined {
+  return (
+    parseProvenanceRulePack(m.rule_pack) ??
+    parseProvenanceRulePack(asMap(m.provenance).rule_pack) ??
+    parseProvenanceRulePack(asMap(m.truth).rule_pack)
+  );
+}
+
+// Attaches envelope truth, preferring a per-item rule_pack when the envelope
+// does not already carry one.
+function withRulePack(truth: EshuTruth | null, rulePack?: ProvenanceRulePack): EshuTruth | null {
+  if (!truth) return null;
+  if (truth.rule_pack || !rulePack) return truth;
+  return { ...truth, rule_pack: rulePack };
 }
 
 const LANG_COLORS: Readonly<Record<string, string>> = {
@@ -155,7 +206,8 @@ export async function fetchLiveAtlasGraph(): Promise<ApiResult<LiveAtlasModel>> 
       .map((e) => asStr(e))
       .filter(Boolean);
     const [lat, lon] = goldenSphereCoords(idx, servicesRaw.length, 0);
-    const truth: GraphTruthLevel = envs.length > 0 ? "exact" : "partial";
+    const truth: TruthLevel = envs.length > 0 ? "exact" : "partial";
+    const rulePack = itemRulePack(m);
     pushNode({
       id,
       name,
@@ -176,6 +228,7 @@ export async function fetchLiveAtlasGraph(): Promise<ApiResult<LiveAtlasModel>> 
           label: "Catalog Workload",
           status: "proven",
           detail: `${asStr(m.repo_name, name)} (${asNum(m.instance_count)} instances)`,
+          rulePack,
         },
         {
           label: "Observed Environments",
@@ -188,6 +241,8 @@ export async function fetchLiveAtlasGraph(): Promise<ApiResult<LiveAtlasModel>> 
         environments: String(envs.length),
         instances: String(asNum(m.instance_count)),
       },
+      truth: withRulePack(catalogRes.truth, rulePack),
+      rulePack,
     });
   });
 
@@ -203,6 +258,8 @@ export async function fetchLiveAtlasGraph(): Promise<ApiResult<LiveAtlasModel>> 
       .map((l) => asStr(l))
       .filter(Boolean);
     const [lat, lon] = goldenSphereCoords(idx, repoSource.length, 72);
+    const rulePack = itemRulePack(m);
+    const repoTruth = depRepos.length > 0 ? depGraphRes.truth : catalogRes.truth;
     pushNode({
       id,
       name,
@@ -223,6 +280,7 @@ export async function fetchLiveAtlasGraph(): Promise<ApiResult<LiveAtlasModel>> 
           label: "Git Index",
           status: "proven",
           detail: `${asNum(m.file_count)} files · ${asNum(m.entity_count)} entities`,
+          rulePack,
         },
       ],
       metadata: {
@@ -230,6 +288,8 @@ export async function fetchLiveAtlasGraph(): Promise<ApiResult<LiveAtlasModel>> 
         files: String(asNum(m.file_count)),
         entities: String(asNum(m.entity_count)),
       },
+      truth: withRulePack(repoTruth, rulePack),
+      rulePack,
     });
   });
 
@@ -263,6 +323,8 @@ export async function fetchLiveAtlasGraph(): Promise<ApiResult<LiveAtlasModel>> 
             target: targetId,
             verb: "DEPENDS_ON",
             confidence: "exact",
+            truthLevel: asOptTruthLevel(em.truth_level ?? asMap(em.truth).level),
+            rulePack: itemRulePack(em),
           });
         }
       });
@@ -301,6 +363,7 @@ export async function fetchLiveAtlasGraph(): Promise<ApiResult<LiveAtlasModel>> 
         cluster: clusterName,
         live_objects: count.toLocaleString(),
       },
+      truth: k8sClustersRes.truth,
     });
     servicesRaw.forEach((sRaw, sIdx) => {
       const sm = asMap(sRaw);
@@ -366,6 +429,7 @@ export async function fetchLiveAtlasGraph(): Promise<ApiResult<LiveAtlasModel>> 
         cloud_findings: asNum(cloudF.total_findings).toLocaleString(),
         toxic_hosts: asNum(toxicH.unique_hosts).toLocaleString(),
       },
+      truth: postureRes.truth,
     });
   }
 
@@ -401,6 +465,7 @@ export async function fetchLiveAtlasGraph(): Promise<ApiResult<LiveAtlasModel>> 
         status: asStr(m.status, "open"),
         urgency: asStr(m.urgency || m.severity, "—"),
       },
+      truth: incidentsRes.truth,
     });
     const svcId = asStr(m.service_id);
     if (svcId && seenNodeIds.has(svcId)) {
@@ -648,8 +713,10 @@ function freshnessSeverityRank(state?: string): number {
 function truthLevelRank(level?: TruthLevel): number {
   switch (level) {
     case "exact":
-      return 3;
+      return 4;
     case "derived":
+      return 3;
+    case "heuristic":
       return 2;
     case "partial":
       return 1;
@@ -1910,6 +1977,179 @@ export async function fetchLiveSystemWorkbench(): Promise<ApiResult<LiveSystemBu
     latencyMs: Math.round(performance.now() - started),
     httpStatus: 200,
   };
+}
+
+// ---------------------------------------------------------------------------
+// 7. Extensions & Rule Packs (/system → Extensions & Rule Packs)
+// ---------------------------------------------------------------------------
+
+// "unavailable" means the connected API does not serve the rule-pack routes
+// yet (HTTP 404 from an older eshu-api). It is an honest empty state, not an
+// error, so the console renders a notice instead of a failure banner.
+export type RulePackAvailability = "available" | "unavailable";
+
+export const RULE_PACKS_UNAVAILABLE_NOTICE =
+  "This Eshu API does not serve /api/v0/rule-packs yet. Upgrade eshu-api to list installed extensions and rule packs.";
+
+export interface LiveRulePacksModel {
+  readonly availability: RulePackAvailability;
+  readonly packs: readonly RulePackSummary[];
+  readonly notice?: string;
+}
+
+export interface LiveRulePackDetailModel {
+  readonly availability: RulePackAvailability;
+  readonly detail: RulePackDetail | null;
+  readonly notice?: string;
+}
+
+type ShapedList = readonly unknown[] | Readonly<JsonMap> | null;
+
+function asShaped(v: unknown): ShapedList | undefined {
+  if (v === null) return null;
+  if (Array.isArray(v)) return v as unknown[];
+  if (v && typeof v === "object") return v as JsonMap;
+  return undefined;
+}
+
+function asGrantedOutputs(v: unknown): RulePackSummary["granted_outputs"] {
+  if (v === null) return null;
+  if (Array.isArray(v)) {
+    return v.map((item) => asStr(item)).filter(Boolean);
+  }
+  if (v && typeof v === "object") return v as JsonMap;
+  return undefined;
+}
+
+function asDecisionCounts(v: unknown): RulePackDetail["decision_counts"] {
+  if (v === null) return null;
+  if (Array.isArray(v)) return v as unknown[];
+  if (v && typeof v === "object") {
+    const counts: Record<string, number> = {};
+    for (const [k, n] of Object.entries(v as JsonMap)) {
+      if (typeof n === "number" && Number.isFinite(n)) counts[k] = n;
+    }
+    return counts;
+  }
+  return undefined;
+}
+
+function asOptNullableStr(v: unknown): string | null | undefined {
+  if (v === null) return null;
+  return asOptStr(v);
+}
+
+export function normalizeRulePackSummary(raw: unknown): RulePackSummary | null {
+  const m = asMap(raw);
+  const name = asStr(m.name);
+  if (!name) return null;
+  return {
+    name,
+    version: asStr(m.version),
+    domain: asStr(m.domain),
+    source: asStr(m.source),
+    status: asStr(m.status),
+    pack_digest: asStr(m.pack_digest),
+    evidence_source: asOptStr(m.evidence_source),
+    worker_lane: asOptStr(m.worker_lane),
+    provenance_prefix: asOptStr(m.provenance_prefix),
+    description: asOptStr(m.description),
+    granted_outputs: asGrantedOutputs(m.granted_outputs),
+    updated_at: asOptNullableStr(m.updated_at),
+  };
+}
+
+export function normalizeRulePackDetail(raw: unknown): RulePackDetail | null {
+  const summary = normalizeRulePackSummary(raw);
+  if (!summary) return null;
+  const m = asMap(raw);
+  return {
+    ...summary,
+    created_at: asOptNullableStr(m.created_at),
+    readiness_phase: asOptStr(m.readiness_phase),
+    rule_count: asOptNum(m.rule_count) ?? undefined,
+    inputs: asShaped(m.inputs),
+    grants: asShaped(m.grants),
+    rules: asShaped(m.rules),
+    decision_counts: asDecisionCounts(m.decision_counts),
+  };
+}
+
+export async function fetchLiveRulePacks(): Promise<ApiResult<LiveRulePacksModel>> {
+  const res = await eshuClient.get<unknown>("/api/v0/rule-packs", 12000);
+  if (res.httpStatus === 404) {
+    return {
+      status: "ready",
+      data: { availability: "unavailable", packs: [], notice: RULE_PACKS_UNAVAILABLE_NOTICE },
+      truth: res.truth,
+      latencyMs: res.latencyMs,
+      httpStatus: 404,
+    };
+  }
+  // The rule-pack routes answer 503 when the deployment has no rule-pack
+  // registry configured. Surface the server's reason as a notice.
+  if (res.httpStatus === 503) {
+    return {
+      status: "ready",
+      data: {
+        availability: "unavailable",
+        packs: [],
+        notice: `Rule packs are unavailable on this Eshu API (HTTP 503${res.errorMessage && res.errorMessage !== "HTTP 503" ? `: ${res.errorMessage}` : ""}). The rule-pack registry may not be configured on this deployment.`,
+      },
+      truth: res.truth,
+      latencyMs: res.latencyMs,
+      httpStatus: 503,
+    };
+  }
+  if (res.status !== "ready") {
+    return { ...res, data: null };
+  }
+  const d = res.data;
+  const rawList = Array.isArray(d)
+    ? d
+    : asArr(asMap(d).rule_packs ?? asMap(d).packs ?? asMap(d).items);
+  const packs = rawList
+    .map(normalizeRulePackSummary)
+    .filter((p): p is RulePackSummary => p !== null);
+  return { ...res, data: { availability: "available", packs } };
+}
+
+export async function fetchLiveRulePackDetail(
+  name: string,
+): Promise<ApiResult<LiveRulePackDetailModel>> {
+  const res = await eshuClient.get<unknown>(
+    `/api/v0/rule-packs/${encodeURIComponent(name)}`,
+    12000,
+  );
+  if (res.httpStatus === 404) {
+    return {
+      status: "ready",
+      data: {
+        availability: "unavailable",
+        detail: null,
+        notice: `Rule pack ${name} was not found, or this Eshu API does not serve rule-pack detail yet (HTTP 404).`,
+      },
+      truth: res.truth,
+      latencyMs: res.latencyMs,
+      httpStatus: 404,
+    };
+  }
+  if (res.status !== "ready") {
+    return { ...res, data: null };
+  }
+  const d = asMap(res.data);
+  const detail = normalizeRulePackDetail(
+    Object.keys(asMap(d.rule_pack)).length > 0 ? d.rule_pack : d,
+  );
+  if (!detail) {
+    return {
+      ...res,
+      status: "degraded",
+      data: null,
+      errorMessage: `Rule pack detail response for ${name} carried no pack name`,
+    };
+  }
+  return { ...res, data: { availability: "available", detail } };
 }
 
 export type { EshuTruth, NodeLayer };

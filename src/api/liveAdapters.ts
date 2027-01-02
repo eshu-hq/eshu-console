@@ -2,7 +2,13 @@
 // Live Eshu API normalizers & typed loaders mapping real /api/v0/* payloads
 // into canonical console view models.
 
-import { eshuClient, type ApiResult, type EshuTruth, type TruthLevel } from "./client";
+import {
+  eshuClient,
+  isTruthLevel,
+  type ApiResult,
+  type EshuTruth,
+  type TruthLevel,
+} from "./client";
 import type {
   ServiceStoryFixture,
   ServiceEnvironmentRow,
@@ -51,11 +57,9 @@ function asNum(v: unknown, fallback = 0): number {
   return typeof v === "number" && Number.isFinite(v) ? v : fallback;
 }
 
-const VALID_TRUTH_LEVELS = new Set<TruthLevel>(["exact", "derived", "partial", "not_observed"]);
-
 function parseTruthLevel(raw: unknown, fallback: TruthLevel = "derived"): TruthLevel {
-  const s = asStr(raw).toLowerCase() as TruthLevel;
-  return VALID_TRUTH_LEVELS.has(s) ? s : fallback;
+  const s = asStr(raw).toLowerCase();
+  return isTruthLevel(s) ? s : fallback;
 }
 
 export function buildCanonicalProviderLoginUrl(

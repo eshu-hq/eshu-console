@@ -228,10 +228,30 @@ body,
   white-space: nowrap;
 }
 
-.truth-pill.partial {
+.truth-pill.partial,
+.truth-pill.truth-partial {
   border-color: rgba(251, 191, 36, 0.35);
   background: rgba(251, 191, 36, 0.09);
   color: #fde68a;
+}
+
+.truth-pill.truth-derived {
+  border-color: rgba(34, 211, 238, 0.35);
+  background: rgba(34, 211, 238, 0.08);
+  color: #a5f3fc;
+}
+
+.truth-pill.truth-heuristic {
+  border-color: rgba(167, 139, 250, 0.4);
+  background: rgba(167, 139, 250, 0.09);
+  color: #ddd6fe;
+}
+
+.truth-pill.truth-not-observed {
+  border-style: dashed;
+  border-color: rgba(161, 161, 170, 0.5);
+  background: rgba(161, 161, 170, 0.07);
+  color: #e4e4e7;
 }
 
 .dot {
@@ -936,6 +956,175 @@ body,
   border-color: rgba(34, 211, 238, 0.35);
   background: rgba(34, 211, 238, 0.12);
   color: #67e8f9;
+}
+
+/* Truth-level badges: one distinct tone per canonical TruthLevel. Text colors
+   are light tints on translucent fills over the dark surfaces, each above the
+   WCAG AA 4.5:1 contrast ratio. */
+.pill.truth-exact {
+  border-color: rgba(52, 211, 153, 0.4);
+  background: rgba(52, 211, 153, 0.12);
+  color: #6ee7b7;
+}
+
+.pill.truth-derived {
+  border-color: rgba(34, 211, 238, 0.4);
+  background: rgba(34, 211, 238, 0.12);
+  color: #67e8f9;
+}
+
+.pill.truth-heuristic {
+  border-color: rgba(167, 139, 250, 0.45);
+  background: rgba(167, 139, 250, 0.13);
+  color: #c4b5fd;
+}
+
+.pill.truth-partial {
+  border-color: rgba(251, 191, 36, 0.4);
+  background: rgba(251, 191, 36, 0.12);
+  color: #fde68a;
+}
+
+.pill.truth-not-observed {
+  border-style: dashed;
+  border-color: rgba(161, 161, 170, 0.55);
+  background: rgba(161, 161, 170, 0.08);
+  color: #d4d4d8;
+}
+
+/* Rule-pack provenance chips */
+.rule-pack-chip {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border: 1px solid rgba(167, 139, 250, 0.3);
+  border-radius: 7px;
+  background: rgba(167, 139, 250, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.rule-pack-chip.compact {
+  padding: 4px 7px;
+}
+
+.rule-pack-chip-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rule-pack-name {
+  font-size: 11px;
+  color: #ddd6fe;
+  overflow-wrap: anywhere;
+}
+
+.rule-pack-chip-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.digest-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.digest-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: 10.5px;
+  cursor: pointer;
+  transition:
+    color 120ms ease,
+    border-color 120ms ease;
+}
+
+.digest-copy-btn:hover,
+.digest-copy-btn:focus-visible {
+  color: var(--text);
+  border-color: var(--violet);
+}
+
+.digest-copy-btn:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 1px;
+}
+
+.digest-copy-status {
+  font-size: 10.5px;
+  color: #6ee7b7;
+}
+
+.edge-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* Extensions & Rule Packs */
+.rule-pack-select {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--text);
+  font: inherit;
+  font-family: var(--font-mono);
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+}
+
+.rule-pack-select:hover,
+.rule-pack-select:focus-visible {
+  color: #ddd6fe;
+  text-decoration: underline;
+}
+
+.rule-pack-select:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 2px;
+}
+
+.rule-pack-notice {
+  border: 1px dashed rgba(34, 211, 238, 0.45);
+  background: rgba(34, 211, 238, 0.06);
+  color: #a5f3fc;
+  border-radius: 9px;
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  margin-bottom: 12px;
+}
+
+.rule-pack-detail-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  justify-content: flex-end;
+}
+
+.rule-pack-detail h3 {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-subtle);
+  margin: 12px 0 6px;
 }
 
 /* @ui-sdk Tabs */
