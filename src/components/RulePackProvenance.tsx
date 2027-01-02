@@ -39,10 +39,17 @@ export function CopyDigestButton({ digest, packName }: CopyDigestProps): React.J
       setState("failed");
       return;
     }
-    clipboard.writeText(digest).then(
-      () => setState("copied"),
-      () => setState("failed"),
-    );
+    try {
+      // Promise.resolve tolerates non-conforming clipboards that return
+      // undefined; the catch covers implementations that throw synchronously
+      // (permissions policy, insecure context).
+      void Promise.resolve(clipboard.writeText(digest)).then(
+        () => setState("copied"),
+        () => setState("failed"),
+      );
+    } catch {
+      setState("failed");
+    }
   };
 
   return (
@@ -62,7 +69,11 @@ export function CopyDigestButton({ digest, packName }: CopyDigestProps): React.J
           <Copy size={11} aria-hidden="true" />
         )}
       </button>
-      <span className="digest-copy-status" role="status" aria-live="polite">
+      <span
+        className={`digest-copy-status${state === "idle" ? "" : ` ${state}`}`}
+        role="status"
+        aria-live="polite"
+      >
         {state === "copied" ? "Copied" : state === "failed" ? "Copy unavailable" : ""}
       </span>
     </span>

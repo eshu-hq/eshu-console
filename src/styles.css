@@ -1069,6 +1069,12 @@ body,
   color: #6ee7b7;
 }
 
+/* Failure tone: rose-300 on the dark surfaces keeps WCAG AA contrast and does
+   not read as the emerald success state. */
+.digest-copy-status.failed {
+  color: #fda4af;
+}
+
 .edge-badges {
   display: flex;
   align-items: center;

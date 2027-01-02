@@ -35,6 +35,7 @@ function statusTone(status: string): string {
     case "failed":
     case "rejected":
     case "quarantined":
+    case "decommissioned":
       return "rose";
     default:
       return "";
@@ -200,18 +201,25 @@ export function RulePacksPanel({ dataMode }: Props): React.JSX.Element {
   const isLive = dataMode === "live";
   const [selectedName, setSelectedName] = useState<string | null>(null);
   const live = useAsyncResource(isLive, "rule-packs-live", fetchLiveRulePacks);
-  const liveDetail = useAsyncResource(
-    isLive && selectedName !== null,
-    `rule-pack-detail:${selectedName ?? ""}`,
-    () => fetchLiveRulePackDetail(selectedName ?? ""),
-  );
 
   const packs: readonly RulePackSummary[] = isLive ? (live.data?.packs ?? []) : RULE_PACK_SUMMARIES;
   const unavailable = isLive && live.data?.availability === "unavailable";
+  // Resolve the selection against the packs of the current data mode first, so
+  // a fixture pack name kept across a Fixtures -> Live switch never reaches the
+  // live detail route.
   const selected = packs.find((p) => p.name === selectedName) ?? null;
+  const liveDetailName = isLive ? (selected?.name ?? "") : "";
+  // useAsyncResource scopes its state to this key, so a previous pack's
+  // detail, notice, or error never renders under the newly selected pack.
+  const liveDetail = useAsyncResource(
+    isLive && selected !== null,
+    `rule-pack-detail:${liveDetailName}`,
+    () => fetchLiveRulePackDetail(liveDetailName),
+  );
+
   const detail: RulePackDetail | null = isLive
     ? (liveDetail.data?.detail ?? null)
-    : (RULE_PACK_DETAILS.find((p) => p.name === selectedName) ?? null);
+    : (RULE_PACK_DETAILS.find((p) => p.name === selected?.name) ?? null);
 
   return (
     <div className="split-60-40">
@@ -327,7 +335,7 @@ export function RulePacksPanel({ dataMode }: Props): React.JSX.Element {
                 {liveDetail.errorMessage ?? `HTTP ${liveDetail.httpStatus}`}
               </div>
             ) : null}
-            <RulePackDetailView summary={selected} detail={detail} />
+            <RulePackDetailView key={selected.name} summary={selected} detail={detail} />
           </>
         )}
       </section>

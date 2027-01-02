@@ -143,6 +143,35 @@ describe("InspectorDrawer truth and rule-pack provenance", () => {
     expect(screen.getByRole("status").textContent).toBe("Copy unavailable");
   });
 
+  it.each([
+    [
+      "rejects",
+      () => Promise.reject(new DOMException("Document is not focused", "NotAllowedError")),
+    ],
+    [
+      "throws synchronously",
+      () => {
+        throw new DOMException("Clipboard blocked by permissions policy", "SecurityError");
+      },
+    ],
+  ])("reports copy unavailable with a failure tone when writeText %s", async (_label, impl) => {
+    const writeText = vi.fn(impl);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    renderDrawer(
+      node({
+        provenance: [{ label: "Hop", status: "proven", detail: "d", rulePack: RULE_PACK }],
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: /full digest of rule pack aws-ec2-uses-profile/ }),
+    );
+    expect(writeText).toHaveBeenCalledWith(RULE_PACK.pack_digest);
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Copy unavailable"));
+    const status = screen.getByRole("status");
+    expect(status.classList.contains("failed")).toBe(true);
+    expect(status.classList.contains("copied")).toBe(false);
+  });
+
   it("renders rule_pack provenance and edge truth on Blast Radius edges", () => {
     const focus = node();
     const peer = node({ id: "cloud:profile", name: "web-profile", kind: "IAM Profile" });

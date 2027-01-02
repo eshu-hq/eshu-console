@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import React from "react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import React, { Profiler } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -306,6 +306,160 @@ describe("SystemWorkspace", () => {
       expect(detail.textContent).toContain("rule_pack:orphan");
       expect(detail.textContent).not.toContain("Rule pack detail unavailable:");
       expect(requestedUrls.some((u) => u.endsWith("/api/v0/rule-packs/orphan%2Fpack"))).toBe(true);
+    });
+
+    it("never renders one pack's detail, notice, or error under another pack across rapid or out-of-order switches", async () => {
+      const packSummary = (name: string, status: string) => ({
+        name,
+        version: "1.0.0",
+        domain: "d",
+        source: "extension",
+        status,
+        pack_digest: `sha256:${name === "pack-a" ? "aaaa" : "bbbb"}111122223333444455556666`,
+      });
+      const packDetail = (name: string, description: string) =>
+        jsonEnvelope({ ...packSummary(name, "active"), description });
+      const pending: { name: string; resolve: (res: Response) => void }[] = [];
+      const resolveNext = async (name: string, res: Response): Promise<void> => {
+        const idx = pending.findIndex((p) => p.name === name);
+        expect(idx, `no pending detail request for ${name}`).toBeGreaterThanOrEqual(0);
+        const [entry] = pending.splice(idx, 1);
+        await act(async () => {
+          entry?.resolve(res);
+        });
+      };
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: string | URL) => {
+          const url = String(input);
+          const sys = systemStatusFetch(url);
+          if (sys) return sys;
+          if (url.endsWith("/api/v0/rule-packs")) {
+            return jsonEnvelope([
+              packSummary("pack-a", "active"),
+              packSummary("pack-b", "decommissioned"),
+            ]);
+          }
+          const [, rawName] = url.split("/api/v0/rule-packs/");
+          if (!rawName) {
+            return new Response(JSON.stringify({ error: "not_found" }), { status: 404 });
+          }
+          const name = decodeURIComponent(rawName);
+          return new Promise<Response>((resolve) => pending.push({ name, resolve }));
+        }),
+      );
+
+      // Snapshot the detail region on every commit, including the render that
+      // precedes the detail effect, so a one-commit bleed is still caught.
+      const snapshots: string[] = [];
+      const onRender = () => {
+        const region = document.querySelector('[aria-label="Rule pack detail"]');
+        if (region) snapshots.push(region.textContent ?? "");
+      };
+      render(
+        <Profiler id="rule-packs" onRender={onRender}>
+          <SystemWorkspace dataMode="live" />
+        </Profiler>,
+      );
+      openRulePacksTab();
+      const detail = screen.getByRole("region", { name: "Rule pack detail" });
+      const inspectA = await screen.findByRole("button", {
+        name: "Inspect rule pack pack-a@1.0.0",
+      });
+      const inspectB = screen.getByRole("button", { name: "Inspect rule pack pack-b@1.0.0" });
+
+      const table = screen.getByRole("table", { name: "Installed rule packs" });
+      const decommissioned = within(table).getByText("decommissioned");
+      expect(decommissioned.classList.contains("rose")).toBe(true);
+
+      fireEvent.click(inspectA);
+      await resolveNext("pack-a", packDetail("pack-a", "Pack A description"));
+      await waitFor(() => expect(detail.textContent).toContain("Pack A description"));
+
+      // Pack A is loaded; switching to B must show B as loading, not A's body.
+      fireEvent.click(inspectB);
+      expect(detail.textContent).toContain("Rule Pack: pack-b@1.0.0");
+      expect(detail.textContent).toContain("Loading rule pack detail");
+      expect(detail.textContent).not.toContain("Pack A description");
+
+      // Rapid A -> B while both are in flight. The client shares the still
+      // in-flight B request, so A's later-issued response lands first.
+      fireEvent.click(inspectA);
+      fireEvent.click(inspectB);
+      await resolveNext(
+        "pack-a",
+        new Response(JSON.stringify({ error: { message: "registry offline" } }), {
+          status: 503,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+      expect(detail.textContent).toContain("Loading rule pack detail");
+      expect(detail.textContent).not.toContain("registry offline");
+      await resolveNext("pack-b", packDetail("pack-b", "Pack B description"));
+      await waitFor(() => expect(detail.textContent).toContain("Pack B description"));
+
+      // Rapid A -> B again; B answers first and A's stale success lands late.
+      fireEvent.click(inspectA);
+      fireEvent.click(inspectB);
+      await resolveNext("pack-b", packDetail("pack-b", "Pack B description"));
+      await resolveNext("pack-a", packDetail("pack-a", "Pack A description"));
+      await waitFor(() => expect(detail.textContent).toContain("Pack B description"));
+      expect(detail.textContent).toContain("Rule Pack: pack-b@1.0.0");
+      expect(detail.textContent).not.toContain("Pack A description");
+      expect(detail.textContent).not.toContain("registry offline");
+      expect(pending).toHaveLength(0);
+
+      const underB = snapshots.filter((s) => s.includes("Rule Pack: pack-b@1.0.0"));
+      expect(underB.length).toBeGreaterThan(0);
+      for (const snap of underB) {
+        expect(snap).not.toContain("Pack A description");
+        expect(snap).not.toContain("registry offline");
+        expect(snap).not.toContain("HTTP 503");
+      }
+      const underA = snapshots.filter((s) => s.includes("Rule Pack: pack-a@1.0.0"));
+      for (const snap of underA) {
+        expect(snap).not.toContain("Pack B description");
+      }
+    });
+
+    it("does not request a fixture pack's detail from the live API after switching data modes", async () => {
+      const requestedUrls: string[] = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: string | URL) => {
+          const url = String(input);
+          requestedUrls.push(url);
+          const sys = systemStatusFetch(url);
+          if (sys) return sys;
+          if (url.endsWith("/api/v0/rule-packs")) {
+            return jsonEnvelope([
+              {
+                name: "live-only-pack",
+                version: "9.0.0",
+                domain: "d",
+                source: "extension",
+                status: "active",
+                pack_digest: "sha256:cccc111122223333444455556666",
+              },
+            ]);
+          }
+          return new Response(JSON.stringify({ error: "not_found" }), { status: 404 });
+        }),
+      );
+
+      const { rerender } = render(<SystemWorkspace dataMode="fixtures" />);
+      openRulePacksTab();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Inspect rule pack codeowners-ownership@2.0.0" }),
+      );
+      const detail = screen.getByRole("region", { name: "Rule pack detail" });
+      expect(detail.textContent).toContain("Rule Pack: codeowners-ownership@2.0.0");
+
+      rerender(<SystemWorkspace dataMode="live" />);
+      await screen.findByRole("button", { name: "Inspect rule pack live-only-pack@9.0.0" });
+      expect(requestedUrls.some((u) => u.includes("/api/v0/rule-packs/"))).toBe(false);
+      expect(detail.textContent).toContain("Select a rule pack");
+      expect(detail.textContent).not.toContain("codeowners-ownership");
     });
   });
 });

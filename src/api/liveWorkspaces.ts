@@ -2075,6 +2075,11 @@ export function normalizeRulePackDetail(raw: unknown): RulePackDetail | null {
   };
 }
 
+function rulePacksUnconfiguredNotice(errorMessage: string | undefined): string {
+  const reason = errorMessage && errorMessage !== "HTTP 503" ? `: ${errorMessage}` : "";
+  return `Rule packs are unavailable on this Eshu API (HTTP 503${reason}). The rule-pack registry may not be configured on this deployment.`;
+}
+
 export async function fetchLiveRulePacks(): Promise<ApiResult<LiveRulePacksModel>> {
   const res = await eshuClient.get<unknown>("/api/v0/rule-packs", 12000);
   if (res.httpStatus === 404) {
@@ -2094,7 +2099,7 @@ export async function fetchLiveRulePacks(): Promise<ApiResult<LiveRulePacksModel
       data: {
         availability: "unavailable",
         packs: [],
-        notice: `Rule packs are unavailable on this Eshu API (HTTP 503${res.errorMessage && res.errorMessage !== "HTTP 503" ? `: ${res.errorMessage}` : ""}). The rule-pack registry may not be configured on this deployment.`,
+        notice: rulePacksUnconfiguredNotice(res.errorMessage),
       },
       truth: res.truth,
       latencyMs: res.latencyMs,
@@ -2132,6 +2137,21 @@ export async function fetchLiveRulePackDetail(
       truth: res.truth,
       latencyMs: res.latencyMs,
       httpStatus: 404,
+    };
+  }
+  // Same unconfigured-registry 503 as the list route: an honest empty state
+  // that keeps the catalog summary fields, not a degraded error.
+  if (res.httpStatus === 503) {
+    return {
+      status: "ready",
+      data: {
+        availability: "unavailable",
+        detail: null,
+        notice: rulePacksUnconfiguredNotice(res.errorMessage),
+      },
+      truth: res.truth,
+      latencyMs: res.latencyMs,
+      httpStatus: 503,
     };
   }
   if (res.status !== "ready") {

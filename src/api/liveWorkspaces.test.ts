@@ -101,6 +101,12 @@ describe("liveWorkspaces OpenAPI contract verification", () => {
   });
 
   it("keeps the pending-snapshot exception list shrink-only and in use", () => {
+    // Ceiling and uniqueness: new entries cannot be appended to dodge the
+    // contract check; a refreshed snapshot may only remove them.
+    expect(PENDING_OPENAPI_SNAPSHOT_PATHS.length).toBeLessThanOrEqual(2);
+    expect(new Set(PENDING_OPENAPI_SNAPSHOT_PATHS).size).toBe(
+      PENDING_OPENAPI_SNAPSHOT_PATHS.length,
+    );
     const literalPaths = [...sourceText.matchAll(/["'`](\/api\/v0\/[^"'`]+)["'`]/g)].map(
       (m) =>
         new URL((m[1] ?? "").replace(/\$\{[^}]+\}/g, "placeholder"), "https://eshu.local").pathname,
@@ -1003,5 +1009,20 @@ describe("liveWorkspaces rule-pack provenance and catalog", () => {
     expect(missing.data?.availability).toBe("unavailable");
     expect(missing.data?.detail).toBeNull();
     expect(missing.data?.notice).toContain("ghost");
+  });
+
+  it("returns an unavailable notice instead of a degraded error when pack detail answers 503", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => errorResponse(503, "rule pack registry not configured")),
+    );
+    const res = await fetchLiveRulePackDetail("pack-a");
+    expect(res.status).toBe("ready");
+    expect(res.httpStatus).toBe(503);
+    expect(res.data?.availability).toBe("unavailable");
+    expect(res.data?.detail).toBeNull();
+    expect(res.data?.notice).toContain("HTTP 503");
+    expect(res.data?.notice).toContain("rule pack registry not configured");
+    expect(res.errorMessage).toBeUndefined();
   });
 });

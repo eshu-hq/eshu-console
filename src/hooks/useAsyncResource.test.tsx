@@ -2,7 +2,7 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { useAsyncResource } from "./useAsyncResource";
+import { useAsyncResource, type AsyncResourceState } from "./useAsyncResource";
 import type { ApiResult } from "../api/client";
 
 function Harness({
@@ -172,5 +172,53 @@ describe("useAsyncResource", () => {
     await waitFor(() => {
       expect(screen.getByTestId("truth-freshness-state").textContent).toBe("fresh");
     });
+  });
+
+  it("never returns the previous key's data, error, or status on the render that changes the key", async () => {
+    const seen: { key: string; enabled: boolean; state: AsyncResourceState<string> }[] = [];
+    function Recorder({ enabled, resourceKey }: { enabled: boolean; resourceKey: string }) {
+      const state = useAsyncResource(enabled, resourceKey, async () =>
+        resourceKey === "bad"
+          ? {
+              status: "degraded" as const,
+              data: null,
+              truth: null,
+              errorMessage: "bad key failure",
+              latencyMs: 1,
+              httpStatus: 500,
+            }
+          : {
+              status: "ready" as const,
+              data: `${resourceKey}-value`,
+              truth: null,
+              latencyMs: 1,
+              httpStatus: 200,
+            },
+      );
+      seen.push({ key: resourceKey, enabled, state });
+      return <span data-testid="status">{state.status}</span>;
+    }
+
+    const { rerender } = render(<Recorder enabled={true} resourceKey="bad" />);
+    await waitFor(() => expect(screen.getByTestId("status").textContent).toBe("degraded"));
+    rerender(<Recorder enabled={true} resourceKey="good" />);
+    await waitFor(() => expect(screen.getByTestId("status").textContent).toBe("ready"));
+    rerender(<Recorder enabled={true} resourceKey="other" />);
+    await waitFor(() => expect(screen.getByTestId("status").textContent).toBe("ready"));
+    rerender(<Recorder enabled={false} resourceKey="other" />);
+    await waitFor(() => expect(screen.getByTestId("status").textContent).toBe("idle"));
+
+    for (const { key, enabled, state } of seen) {
+      if (!enabled) {
+        expect(state.status).toBe("idle");
+        expect(state.data).toBeNull();
+        continue;
+      }
+      if (key !== "bad") {
+        expect(state.errorMessage).toBeNull();
+        expect(state.status).not.toBe("degraded");
+      }
+      if (state.data !== null) expect(state.data).toBe(`${key}-value`);
+    }
   });
 });
