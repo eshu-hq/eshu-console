@@ -164,16 +164,43 @@ describe("auditAllPages", () => {
     expect(coverageFailures(result, 86)).toEqual([notReady]);
   });
 
-  it("isolates parent console errors from secondary a11yViews", async () => {
+  it("isolates parent and per-view console errors across secondary a11yViews", async () => {
     document.body.innerHTML = realPage;
-    const { page, listenerCount } = fakePageLoggingOnce("parent-only-console-error");
+    const listeners: ((msg: { type(): string; text(): string }) => void)[] = [];
+    const base = fakePage();
+    const emitConsoleError = (text: string): void => {
+      for (const fn of [...listeners]) {
+        fn({ type: () => "error", text: () => text });
+      }
+    };
+    const page = {
+      ...base,
+      on(event: string, fn: (msg: { type(): string; text(): string }) => void) {
+        if (event === "console") listeners.push(fn);
+      },
+      off(_event: string, fn: (msg: { type(): string; text(): string }) => void) {
+        const idx = listeners.indexOf(fn);
+        if (idx >= 0) listeners.splice(idx, 1);
+      },
+      async goto() {
+        emitConsoleError("parent-only-console-error");
+      },
+    } as unknown as Parameters<typeof auditAllPages>[0];
+
     const multiViewRoute: PageTest = {
       ...route,
       a11yViews: [
         {
-          label: "Secondary — Isolated Error",
+          label: "Secondary — First View",
           async prepare() {
-            throw new Error("view prepare failed");
+            emitConsoleError("view-one-console-error");
+            throw new Error("view one prepare failed");
+          },
+        },
+        {
+          label: "Secondary — Second View",
+          async prepare() {
+            throw new Error("view two prepare failed");
           },
         },
       ],
@@ -183,9 +210,13 @@ describe("auditAllPages", () => {
       analyze: analyzer([]),
     });
 
-    expect(result.pageResults[1]?.error).toContain("view prepare failed");
+    expect(result.pageResults[1]?.error).toContain("view one prepare failed");
+    expect(result.pageResults[1]?.error).toContain("console errors: view-one-console-error");
     expect(result.pageResults[1]?.error).not.toContain("parent-only-console-error");
-    expect(listenerCount()).toBe(0);
+    expect(result.pageResults[2]?.error).toContain("view two prepare failed");
+    expect(result.pageResults[2]?.error).not.toContain("view-one-console-error");
+    expect(result.pageResults[2]?.error).not.toContain("parent-only-console-error");
+    expect(listeners.length).toBe(0);
   });
 });
 

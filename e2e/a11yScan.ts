@@ -100,6 +100,7 @@ export async function auditAllPages(
 
   for (const test of tests) {
     const consoleLog = collectConsoleErrors(page);
+    let parentFailed = false;
     try {
       try {
         await page.goto(`${baseUrl}${test.path}`, {
@@ -137,6 +138,7 @@ export async function auditAllPages(
       const status = results.violations.length > 0 ? "VIOL" : "OK";
       process.stdout.write(`  ${status} ${test.path} (${test.label})\n`);
     } catch (err) {
+      parentFailed = true;
       skippedPages += 1;
       const cause = err instanceof Error ? err.message : String(err);
       // Console errors explain a skipped page; they do not fail a scanned one.
@@ -153,10 +155,12 @@ export async function auditAllPages(
         error: msg,
       });
       process.stdout.write(`  ERR ${test.path} (${test.label}): ${msg}\n`);
+    } finally {
       consoleLog.stop();
+    }
+    if (parentFailed) {
       continue;
     }
-    consoleLog.stop();
 
     for (const view of test.a11yViews ?? []) {
       const viewConsoleLog = collectConsoleErrors(page);
