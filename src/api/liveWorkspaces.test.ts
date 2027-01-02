@@ -1146,7 +1146,8 @@ describe("liveWorkspaces rule-pack provenance and catalog", () => {
     });
 
     // Partial rule_pack_provenance backfills missing fields from matching flat siblings
-    // without overwriting fields already set on rule_pack_provenance (including pack_digest & matched_rules).
+    // without overwriting fields already set on rule_pack_provenance (covering both
+    // primary-precedence and fallback-backfill directions for every optional field).
     expect(
       itemRulePack({
         rule_pack: "s3_logs_to",
@@ -1172,16 +1173,24 @@ describe("liveWorkspaces rule-pack provenance and catalog", () => {
     expect(
       itemRulePack({
         rule_pack: "s3_logs_to",
+        rule_pack_version: "2.0.0",
         pack_digest: "sha256:backfilled-digest",
+        truth_level: "heuristic",
+        evidence_source: "flat_source_ignored",
         matched_rules: ["flat-rule-ignored"],
         rule_pack_provenance: {
           name: "s3_logs_to",
+          truth_level: "exact",
+          evidence_source: "structured_source",
           matched_rules: ["primary-rule"],
         },
       }),
     ).toEqual({
       name: "s3_logs_to",
+      version: "2.0.0",
       pack_digest: "sha256:backfilled-digest",
+      truth_level: "exact",
+      evidence_source: "structured_source",
       matched_rules: ["primary-rule"],
     });
 
