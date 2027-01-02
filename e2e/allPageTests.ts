@@ -52,6 +52,14 @@ export const allTests: readonly PageTest[] = [
       await page.getByRole("tab", { name: /Vulnerability Search/i }).click();
       await page.getByRole("tab", { name: /CVE Correlation/i }).click();
     },
+    a11yViews: [
+      {
+        label: "Security — CVE Correlation",
+        async prepare(page) {
+          await page.getByRole("tab", { name: /CVE Correlation/i }).click();
+        },
+      },
+    ],
   },
   {
     path: "/infra",
@@ -62,6 +70,14 @@ export const allTests: readonly PageTest[] = [
       await page.getByRole("tab", { name: /Cloud Fleet & Drift/i }).click();
       await page.getByRole("tab", { name: /Replatforming/i }).click();
     },
+    a11yViews: [
+      {
+        label: "Infra — Cloud Fleet & Drift",
+        async prepare(page) {
+          await page.getByRole("tab", { name: /Cloud Fleet & Drift/i }).click();
+        },
+      },
+    ],
   },
   {
     path: "/system",
@@ -77,5 +93,17 @@ export const allTests: readonly PageTest[] = [
       await expectHeadingOrText(page, "Rule Pack: aws-ec2-uses-profile@1.2.0");
       await expectHeadingOrText(page, "instance-profile-arn-match");
     },
+    a11yViews: [
+      {
+        label: "System — Extensions & Rule Packs",
+        async prepare(page) {
+          await page.getByRole("tab", { name: /Extensions & Rule Packs/i }).click();
+          await page
+            .getByRole("button", { name: "Inspect rule pack aws-ec2-uses-profile@1.2.0" })
+            .click();
+          await expectHeadingOrText(page, "Rule Pack: aws-ec2-uses-profile@1.2.0");
+        },
+      },
+    ],
   },
 ];

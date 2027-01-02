@@ -136,6 +136,30 @@ export async function auditAllPages(
 
       const status = results.violations.length > 0 ? "VIOL" : "OK";
       process.stdout.write(`  ${status} ${test.path} (${test.label})\n`);
+
+      for (const view of test.a11yViews ?? []) {
+        await view.prepare(page);
+        await page.waitForTimeout(settleMs);
+        const viewResults = await analyze(page);
+        pageResults.push({
+          path: test.path,
+          label: view.label,
+          violations: viewResults.violations.length,
+          passes: viewResults.passes.length,
+          incomplete: viewResults.incomplete.length,
+        });
+        for (const v of viewResults.violations) {
+          structuredViolations.push({
+            impact: v.impact ?? "unknown",
+            id: v.id,
+            description: v.description,
+            nodes: v.nodes.length,
+            path: `${test.path} [${view.label}]`,
+          });
+        }
+        const viewStatus = viewResults.violations.length > 0 ? "VIOL" : "OK";
+        process.stdout.write(`  ${viewStatus} ${test.path} (${view.label})\n`);
+      }
     } catch (err) {
       skippedPages += 1;
       const cause = err instanceof Error ? err.message : String(err);

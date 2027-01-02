@@ -3,7 +3,7 @@
 
 import type React from "react";
 
-import type { TruthLevel } from "../api/client";
+import { isTruthLevel, type TruthLevel } from "../api/client";
 
 const TRUTH_LABELS: Readonly<Record<TruthLevel, string>> = {
   exact: "exact",
@@ -13,22 +13,39 @@ const TRUTH_LABELS: Readonly<Record<TruthLevel, string>> = {
   not_observed: "not observed",
 };
 
+// Normalize untrusted runtime values into a canonical TruthLevel so external
+// API JSON with unknown, uppercase, or non-string levels never crashes or
+// renders a blank badge.
+export function normalizeTruthLevel(
+  value: unknown,
+  fallback: TruthLevel = "not_observed",
+): TruthLevel {
+  if (typeof value === "string") {
+    const lower = value.trim().toLowerCase();
+    if (isTruthLevel(lower)) return lower;
+  }
+  return fallback;
+}
+
 // CSS modifier shared by `.pill` and `.truth-pill` for a truth level.
-export function truthToneClass(level: TruthLevel): string {
-  return `truth-${level.replace("_", "-")}`;
+export function truthToneClass(level: unknown): string {
+  const safe = normalizeTruthLevel(level);
+  return `truth-${safe.replace("_", "-")}`;
 }
 
 interface Props {
   readonly level: TruthLevel;
+  readonly fallback?: TruthLevel;
   readonly prefix?: string;
 }
 
-export function TruthBadge({ level, prefix }: Props): React.JSX.Element {
-  const label = TRUTH_LABELS[level];
+export function TruthBadge({ level, fallback, prefix }: Props): React.JSX.Element {
+  const safeLevel = normalizeTruthLevel(level, fallback ?? "not_observed");
+  const label = TRUTH_LABELS[safeLevel];
   return (
     <span
-      className={`pill truth-badge ${truthToneClass(level)}`}
-      data-truth-level={level}
+      className={`pill truth-badge ${truthToneClass(safeLevel)}`}
+      data-truth-level={safeLevel}
       title={`Truth level: ${label}`}
     >
       {prefix ? `${prefix}: ` : ""}

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { InspectorDrawer } from "./InspectorDrawer";
 import { shortDigest } from "./RulePackProvenance";
-import { TruthBadge, truthToneClass } from "./TruthBadge";
+import { normalizeTruthLevel, TruthBadge, truthToneClass } from "./TruthBadge";
 import { TRUTH_LEVELS, type ProvenanceRulePack } from "../api/client";
 import { GRAPH_EDGES, GRAPH_NODES, type GraphEdge, type GraphNode } from "../data/mockGraph";
 
@@ -82,6 +82,31 @@ describe("TruthBadge", () => {
     expect(new Set(tones).size).toBe(5);
     expect(tones).toEqual(TRUTH_LEVELS.map(truthToneClass));
     expect(container.textContent).toContain("not observed");
+  });
+
+  it("normalizes uppercase, unknown, and non-string runtime truth levels safely", () => {
+    expect(normalizeTruthLevel("EXACT")).toBe("exact");
+    expect(normalizeTruthLevel(" Not_Observed ")).toBe("not_observed");
+    expect(normalizeTruthLevel("unexpected", "partial")).toBe("partial");
+    expect(normalizeTruthLevel(42)).toBe("not_observed");
+    expect(truthToneClass("DERIVED")).toBe("truth-derived");
+    expect(truthToneClass(null)).toBe("truth-not-observed");
+    expect(truthToneClass({ bad: true })).toBe("truth-not-observed");
+
+    const { container } = render(
+      <>
+        <TruthBadge level={"EXACT" as never} />
+        <TruthBadge level={"bogus" as never} fallback="heuristic" />
+        <TruthBadge level={123 as never} />
+      </>,
+    );
+    const badges = [...container.querySelectorAll("[data-truth-level]")];
+    expect(badges.map((b) => b.getAttribute("data-truth-level"))).toEqual([
+      "exact",
+      "heuristic",
+      "not_observed",
+    ]);
+    expect(badges.every((b) => (b.textContent ?? "").trim().length > 0)).toBe(true);
   });
 });
 
