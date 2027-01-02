@@ -137,10 +137,17 @@ export function itemRulePack(raw: unknown): ProvenanceRulePack | undefined {
 
 // Attaches envelope truth, preferring a valid envelope rule_pack and falling
 // back to a per-item rule_pack when the envelope does not carry one.
+// Omits malformed envelope rule_pack values when no valid pack can be resolved.
 function withRulePack(truth: EshuTruth | null, rulePack?: ProvenanceRulePack): EshuTruth | null {
   if (!truth) return null;
   const resolved = itemRulePack(truth) ?? rulePack;
-  if (!resolved) return truth;
+  if (!resolved) {
+    if ("rule_pack" in truth) {
+      const { rule_pack: _dropped, ...rest } = truth;
+      return rest;
+    }
+    return truth;
+  }
   return { ...truth, rule_pack: resolved };
 }
 
