@@ -163,6 +163,30 @@ describe("auditAllPages", () => {
     expect(result.pageResults[2]?.error).toBeUndefined();
     expect(coverageFailures(result, 86)).toEqual([notReady]);
   });
+
+  it("isolates parent console errors from secondary a11yViews", async () => {
+    document.body.innerHTML = realPage;
+    const { page, listenerCount } = fakePageLoggingOnce("parent-only-console-error");
+    const multiViewRoute: PageTest = {
+      ...route,
+      a11yViews: [
+        {
+          label: "Secondary — Isolated Error",
+          async prepare() {
+            throw new Error("view prepare failed");
+          },
+        },
+      ],
+    };
+
+    const result = await auditAllPages(page, "http://127.0.0.1:1", [multiViewRoute], {
+      analyze: analyzer([]),
+    });
+
+    expect(result.pageResults[1]?.error).toContain("view prepare failed");
+    expect(result.pageResults[1]?.error).not.toContain("parent-only-console-error");
+    expect(listenerCount()).toBe(0);
+  });
 });
 
 describe("coverageFailures", () => {

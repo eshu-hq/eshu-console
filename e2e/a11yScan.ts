@@ -156,8 +156,10 @@ export async function auditAllPages(
       consoleLog.stop();
       continue;
     }
+    consoleLog.stop();
 
     for (const view of test.a11yViews ?? []) {
+      const viewConsoleLog = collectConsoleErrors(page);
       try {
         try {
           await view.prepare(page);
@@ -193,8 +195,8 @@ export async function auditAllPages(
         skippedPages += 1;
         const cause = err instanceof Error ? err.message : String(err);
         const msg =
-          consoleLog.errors.length > 0
-            ? `${cause}\n        console errors: ${consoleLog.errors.join("; ")}`
+          viewConsoleLog.errors.length > 0
+            ? `${cause}\n        console errors: ${viewConsoleLog.errors.join("; ")}`
             : cause;
         pageResults.push({
           path: test.path,
@@ -205,9 +207,10 @@ export async function auditAllPages(
           error: msg,
         });
         process.stdout.write(`  ERR ${test.path} (${view.label}): ${msg}\n`);
+      } finally {
+        viewConsoleLog.stop();
       }
     }
-    consoleLog.stop();
   }
 
   return { pageResults, structuredViolations, skippedPages, unreadyPages };

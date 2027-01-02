@@ -102,6 +102,7 @@ export const allTests: readonly PageTest[] = [
             .getByRole("button", { name: "Inspect rule pack aws-ec2-uses-profile@1.2.0" })
             .click();
           await expectHeadingOrText(page, "Rule Pack: aws-ec2-uses-profile@1.2.0");
+          await expectHeadingOrText(page, "instance-profile-arn-match");
         },
       },
     ],
