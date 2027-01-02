@@ -834,6 +834,12 @@ describe("liveWorkspaces rule-pack provenance and catalog", () => {
     expect(parseProvenanceRulePack({ name: "pack-b", truth_level: "bogus" })?.truth_level).toBe(
       undefined,
     );
+    expect(parseProvenanceRulePack({ name: "pack-c", truth_level: "fallback" })?.truth_level).toBe(
+      "fallback",
+    );
+    expect(
+      parseProvenanceRulePack({ name: "pack-d", truth_level: "missing_evidence" })?.truth_level,
+    ).toBe("missing_evidence");
   });
 
   it("carries rule_pack and truth envelopes onto live Atlas nodes and dependency edges", async () => {
@@ -1630,5 +1636,31 @@ describe("liveWorkspaces rule-pack provenance and catalog", () => {
     expect(res.data?.notice).toContain("HTTP 503");
     expect(res.data?.notice).toContain("rule pack registry not configured");
     expect(res.errorMessage).toBeUndefined();
+  });
+
+  it("merges repository detail truth levels preserving fallback and missing_evidence rank", async () => {
+    const cases: ReadonlyArray<readonly [string, string, string]> = [
+      ["partial", "fallback", "fallback"],
+      ["fallback", "missing_evidence", "missing_evidence"],
+      ["missing_evidence", "not_observed", "not_observed"],
+    ];
+    for (const [storyLevel, statsLevel, wantLevel] of cases) {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string) => {
+          const level = url.includes("/stats") ? statsLevel : storyLevel;
+          return new Response(
+            JSON.stringify({
+              data: { id: "repo:1", name: "payments", workloads: 1 },
+              truth: { level },
+              error: null,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }),
+      );
+      const res = await fetchLiveRepositoryDetail("repo:1");
+      expect(res.truth?.level).toBe(wantLevel);
+    }
   });
 });

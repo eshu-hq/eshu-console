@@ -154,6 +154,7 @@ describe("SystemWorkspace", () => {
 
       const detail = screen.getByRole("region", { name: "Rule pack detail" });
       expect(detail.textContent).toContain("Select a rule pack");
+      expect(container.textContent).not.toContain("GET /api/v0/rule-packs");
 
       const inspect = screen.getByRole("button", {
         name: "Inspect rule pack codeowners-ownership@2.0.0",
@@ -162,6 +163,10 @@ describe("SystemWorkspace", () => {
       expect(inspect.getAttribute("aria-pressed")).toBe("true");
       expect(detail.textContent).toContain("Rule Pack: codeowners-ownership@2.0.0");
       expect(detail.textContent).toContain("rule_pack:codeowners-ownership");
+      expect(detail.textContent).not.toContain("pack_digest");
+      expect(detail.textContent).not.toContain("worker_lane");
+      expect(detail.textContent).not.toContain("decision_counts");
+      expect(detail.textContent).toContain("Digest");
       expect(detail.textContent).toContain("serving");
       expect(detail.textContent).toContain("longest-path-wins");
       expect(detail.textContent).toContain("git.codeowners");
@@ -258,7 +263,7 @@ describe("SystemWorkspace", () => {
         expect(container.textContent).toContain("does not serve /api/v0/rule-packs yet");
       });
       expect(screen.getAllByRole("note")[0]?.textContent).toContain("Upgrade eshu-api");
-      expect(container.textContent).toContain("Rule-pack catalog not served by this API.");
+      expect(container.textContent).toContain("This API does not provide a rule-pack catalog.");
       expect(container.textContent).not.toContain("Rule packs unavailable:");
       expect(container.textContent).not.toContain("aws-ec2-uses-profile");
     });
@@ -302,7 +307,7 @@ describe("SystemWorkspace", () => {
       await waitFor(() => {
         expect(detail.textContent).toContain("was not found");
       });
-      expect(detail.textContent).toContain("Showing catalog summary fields only.");
+      expect(detail.textContent).toContain("Showing the catalog summary only.");
       expect(detail.textContent).toContain("rule_pack:orphan");
       expect(detail.textContent).not.toContain("Rule pack detail unavailable:");
       expect(requestedUrls.some((u) => u.endsWith("/api/v0/rule-packs/orphan%2Fpack"))).toBe(true);

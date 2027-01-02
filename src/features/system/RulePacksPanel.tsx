@@ -101,19 +101,19 @@ function DecisionCounts({
   if (value === null || value === undefined) {
     return (
       <div className="kv-row">
-        <span>decision_counts</span>
+        <span>Decisions</span>
         <span>—</span>
       </div>
     );
   }
   if (Array.isArray(value)) {
-    return <ShapedList label="decision_counts" value={value} />;
+    return <ShapedList label="Decisions" value={value} />;
   }
   const entries = Object.entries(value as Readonly<Record<string, number>>);
   if (entries.length === 0) {
     return (
       <div className="kv-row">
-        <span>decision_counts</span>
+        <span>Decisions</span>
         <span>—</span>
       </div>
     );
@@ -147,7 +147,7 @@ function RulePackDetailView({
         </p>
       ) : null}
       <div className="kv-row">
-        <span>pack_digest</span>
+        <span>Digest</span>
         {pack.pack_digest ? (
           <CopyDigestButton digest={pack.pack_digest} packName={pack.name} />
         ) : (
@@ -155,43 +155,43 @@ function RulePackDetailView({
         )}
       </div>
       <div className="kv-row">
-        <span>provenance_prefix</span>
+        <span>Provenance prefix</span>
         <span>{pack.provenance_prefix ?? "—"}</span>
       </div>
       <div className="kv-row">
-        <span>readiness_phase</span>
+        <span>Readiness</span>
         <span>{pack.readiness_phase ?? "—"}</span>
       </div>
       <div className="kv-row">
-        <span>evidence_source</span>
+        <span>Evidence source</span>
         <span>{pack.evidence_source ?? "—"}</span>
       </div>
       <div className="kv-row">
-        <span>worker_lane</span>
+        <span>Processing worker</span>
         <span>{pack.worker_lane ?? "—"}</span>
       </div>
       <div className="kv-row">
-        <span>rule_count</span>
+        <span>Rule count</span>
         <span>{ruleCount ?? "—"}</span>
       </div>
       <div className="kv-row">
-        <span>updated_at</span>
+        <span>Updated</span>
         <span>{pack.updated_at ?? "—"}</span>
       </div>
       <div className="kv-row">
-        <span>created_at</span>
+        <span>Created</span>
         <span>{pack.created_at ?? "—"}</span>
       </div>
 
-      <h3>Inputs &amp; Grants</h3>
-      <ShapedList label="inputs" value={pack.inputs} />
-      <ShapedList label="grants" value={pack.grants} />
-      <ShapedList label="granted_outputs" value={pack.granted_outputs} />
+      <h3>Inputs and grants</h3>
+      <ShapedList label="Inputs" value={pack.inputs} />
+      <ShapedList label="Grants" value={pack.grants} />
+      <ShapedList label="Granted outputs" value={pack.granted_outputs} />
 
       <h3>Rules</h3>
-      <ShapedList label="rules" value={pack.rules} />
+      <ShapedList label="Rules" value={pack.rules} />
 
-      <h3>Decision Counts</h3>
+      <h3>Decisions</h3>
       <DecisionCounts value={pack.decision_counts} />
     </div>
   );
@@ -225,8 +225,8 @@ export function RulePacksPanel({ dataMode }: Props): React.JSX.Element {
     <div className="split-60-40">
       <div className="panel-card">
         <div className="panel-head">
-          <h2 className="panel-title">Installed Rule Packs</h2>
-          <span className="pill">{isLive ? "GET /api/v0/rule-packs" : "Fixtures (synthetic)"}</span>
+          <h2 className="panel-title">Installed rule packs</h2>
+          <span className="pill">{isLive ? "Live catalog" : "Sample data"}</span>
         </div>
 
         {unavailable ? (
@@ -249,9 +249,9 @@ export function RulePacksPanel({ dataMode }: Props): React.JSX.Element {
               <th>Source</th>
               <th>Status</th>
               <th>Digest</th>
-              <th>Evidence Source</th>
-              <th>Worker Lane</th>
-              <th>Granted Outputs</th>
+              <th>Evidence source</th>
+              <th>Processing worker</th>
+              <th>Granted outputs</th>
             </tr>
           </thead>
           <tbody>
@@ -259,9 +259,9 @@ export function RulePacksPanel({ dataMode }: Props): React.JSX.Element {
               <tr>
                 <td colSpan={8} style={{ color: "var(--text-subtle)" }}>
                   {isLive && live.status === "loading"
-                    ? "Loading rule packs from /eshu-api…"
+                    ? "Loading rule packs…"
                     : unavailable
-                      ? "Rule-pack catalog not served by this API."
+                      ? "This API does not provide a rule-pack catalog."
                       : "No rule packs installed."}
                 </td>
               </tr>
@@ -326,7 +326,7 @@ export function RulePacksPanel({ dataMode }: Props): React.JSX.Element {
             ) : null}
             {isLive && liveDetail.data?.availability === "unavailable" ? (
               <div className="rule-pack-notice" role="note">
-                {liveDetail.data.notice} Showing catalog summary fields only.
+                {liveDetail.data.notice} Showing the catalog summary only.
               </div>
             ) : null}
             {isLive && liveDetail.status === "degraded" ? (

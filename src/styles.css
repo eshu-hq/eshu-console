@@ -228,6 +228,12 @@ body,
   white-space: nowrap;
 }
 
+.truth-pill.truth-exact {
+  border-color: rgba(52, 211, 153, 0.28);
+  background: rgba(52, 211, 153, 0.08);
+  color: #a7f3d0;
+}
+
 .truth-pill.partial,
 .truth-pill.truth-partial {
   border-color: rgba(251, 191, 36, 0.35);
@@ -245,6 +251,19 @@ body,
   border-color: rgba(167, 139, 250, 0.4);
   background: rgba(167, 139, 250, 0.09);
   color: #ddd6fe;
+}
+
+.truth-pill.truth-fallback {
+  border-color: rgba(96, 165, 250, 0.4);
+  background: rgba(96, 165, 250, 0.1);
+  color: #bfdbfe;
+}
+
+.truth-pill.truth-missing-evidence {
+  border-style: dashed;
+  border-color: rgba(251, 113, 133, 0.45);
+  background: rgba(251, 113, 133, 0.1);
+  color: #fecdd3;
 }
 
 .truth-pill.truth-not-observed {
@@ -306,17 +325,6 @@ body,
 
 .rail-spacer {
   flex: 1;
-}
-
-.rail-badge {
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  color: var(--text-subtle);
-  padding: 4px 6px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  text-align: center;
 }
 
 /* Main Stage & Scrollable Workspace */
@@ -983,6 +991,19 @@ body,
   border-color: rgba(251, 191, 36, 0.4);
   background: rgba(251, 191, 36, 0.12);
   color: #fde68a;
+}
+
+.pill.truth-fallback {
+  border-color: rgba(96, 165, 250, 0.45);
+  background: rgba(96, 165, 250, 0.12);
+  color: #bfdbfe;
+}
+
+.pill.truth-missing-evidence {
+  border-style: dashed;
+  border-color: rgba(251, 113, 133, 0.45);
+  background: rgba(251, 113, 133, 0.12);
+  color: #fecdd3;
 }
 
 .pill.truth-not-observed {

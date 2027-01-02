@@ -24,7 +24,10 @@ describe("SignInShell", () => {
     );
     expect(html).toContain("<main");
     expect(html).toContain("Sign in to Eshu Console");
-    expect(html).toContain("No /eshu-api upstream configured");
+    expect(html).toContain("Cannot reach the Eshu API");
+    expect(html).toContain("Explore sample data");
+    expect(html).not.toContain("CSRF");
+    expect(html).not.toContain("Synthetic Demo Fixtures");
   });
 
   it("handles HTTP 202 mfa_required without calling onAuthenticated and reveals the MFA code input", async () => {

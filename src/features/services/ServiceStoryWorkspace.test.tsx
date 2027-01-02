@@ -106,4 +106,33 @@ describe("ServiceStoryWorkspace", () => {
     expect(container.textContent).not.toContain("acme-org/checkout-api");
     expect(container.textContent).not.toContain("Legacy Runtime");
   });
+
+  it("renders an empty live catalog without literal markdown backticks", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL) => {
+        const url = String(input);
+        if (url.includes("/api/v0/catalog")) {
+          return jsonEnvelope({ services: [] });
+        }
+        return new Response(JSON.stringify({ error: "not_found" }), { status: 404 });
+      }),
+    );
+
+    const { container } = render(
+      <ServiceStoryWorkspace
+        dataMode="live"
+        selectedServiceId=""
+        onSelectServiceId={() => {}}
+        onOpenSecurity={() => {}}
+        onOpenAtlasGraph={() => {}}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(container.textContent).toContain("No services observed");
+    });
+    expect(container.textContent).not.toContain("`");
+    expect(container.querySelector("code")?.textContent).toBe("/api/v0/catalog");
+  });
 });

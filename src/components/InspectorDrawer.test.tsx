@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -69,19 +72,69 @@ describe("TruthBadge", () => {
       </>,
     );
     const badges = [...container.querySelectorAll("[data-truth-level]")];
-    expect(badges.map((b) => b.getAttribute("data-truth-level"))).toEqual([
-      "exact",
-      "derived",
-      "heuristic",
-      "partial",
-      "not_observed",
-    ]);
+    expect(badges.map((b) => b.getAttribute("data-truth-level"))).toEqual([...TRUTH_LEVELS]);
     const tones = badges.map((b) =>
       [...b.classList].find((c) => c.startsWith("truth-") && c !== "truth-badge"),
     );
-    expect(new Set(tones).size).toBe(5);
+    expect(new Set(tones).size).toBe(TRUTH_LEVELS.length);
     expect(tones).toEqual(TRUTH_LEVELS.map(truthToneClass));
     expect(container.textContent).toContain("not observed");
+    expect(container.textContent).toContain("fallback");
+    expect(container.textContent).toContain("missing evidence");
+  });
+
+  it("keeps API fallback and missing_evidence levels instead of remapping them to not observed", () => {
+    expect(normalizeTruthLevel("fallback")).toBe("fallback");
+    expect(normalizeTruthLevel(" FALLBACK ")).toBe("fallback");
+    expect(normalizeTruthLevel("missing_evidence")).toBe("missing_evidence");
+    expect(normalizeTruthLevel("Missing_Evidence")).toBe("missing_evidence");
+    expect(truthToneClass("fallback")).toBe("truth-fallback");
+    expect(truthToneClass("missing_evidence")).toBe("truth-missing-evidence");
+
+    const { container } = render(
+      <>
+        <TruthBadge level={"fallback" as never} />
+        <TruthBadge level={"missing_evidence" as never} />
+      </>,
+    );
+    const badges = [...container.querySelectorAll("[data-truth-level]")];
+    expect(badges.map((b) => b.getAttribute("data-truth-level"))).toEqual([
+      "fallback",
+      "missing_evidence",
+    ]);
+    expect(badges[0]?.textContent).toBe("fallback");
+    expect(badges[1]?.textContent).toBe("missing evidence");
+    expect(badges[0]?.classList.contains("truth-fallback")).toBe(true);
+    expect(badges[1]?.classList.contains("truth-missing-evidence")).toBe(true);
+  });
+
+  it("defines a distinct CSS tone for every canonical truth level", () => {
+    const rawCss = readFileSync(resolve("src/styles.css"), "utf8");
+    const css = rawCss.replace(/\/\*[\s\S]*?\*\//g, "");
+
+    const extractSignature = (prefix: string, tone: string): string => {
+      const escaped = `${prefix}.${tone}`.replace(/\./g, "\\.");
+      const re = new RegExp(`(^|[\\s},])${escaped}\\s*\\{([^}]+)\\}`, "m");
+      const match = css.match(re);
+      expect(match, `missing CSS rule for ${prefix}.${tone}`).not.toBeNull();
+      const body = match![2]!;
+      const props = ["color", "background", "border-color"].map((prop) => {
+        const m = body.match(new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*([^;]+);`, "i"));
+        expect(m, `missing ${prop} in ${prefix}.${tone}`).not.toBeNull();
+        return `${prop}:${m![1]!.trim().toLowerCase()}`;
+      });
+      return props.join("|");
+    };
+
+    const pillSignatures = new Set<string>();
+    const truthPillSignatures = new Set<string>();
+    for (const level of TRUTH_LEVELS) {
+      const tone = truthToneClass(level);
+      pillSignatures.add(extractSignature(".pill", tone));
+      truthPillSignatures.add(extractSignature(".truth-pill", tone));
+    }
+    expect(pillSignatures.size).toBe(TRUTH_LEVELS.length);
+    expect(truthPillSignatures.size).toBe(TRUTH_LEVELS.length);
   });
 
   it("normalizes uppercase, unknown, and non-string runtime truth levels safely", () => {
