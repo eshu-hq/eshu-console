@@ -17,6 +17,7 @@ import {
   fetchLiveSecurityWorkbench,
   fetchLiveServiceCatalog,
   fetchLiveSystemWorkbench,
+  itemRulePack,
   parseProvenanceRulePack,
 } from "./liveWorkspaces";
 
@@ -903,6 +904,365 @@ describe("liveWorkspaces rule-pack provenance and catalog", () => {
     const depEdge = res.data?.edges.find((e) => e.source === "repo:a" && e.target === "repo:b");
     expect(depEdge?.truthLevel).toBe("heuristic");
     expect(depEdge?.rulePack?.matched_rules).toEqual(["longest-path-wins"]);
+  });
+
+  it("reads eshu-api rule_pack_provenance and flat string rule_pack on catalog, cloud, topology, and compare rows", () => {
+    // Relationships catalog edge (POST /api/v0/relationships/edges)
+    expect(
+      itemRulePack({
+        source_id: "i-123",
+        target_id: "arn:aws:iam::123:instance-profile/web",
+        evidence_source: "reducer/rule-pack/ec2_uses_profile",
+        truth_level: "derived",
+        rule_pack: "ec2_uses_profile",
+        rule_pack_version: "1.0.0",
+        rule_pack_provenance: {
+          name: "ec2_uses_profile",
+          version: "1.0.0",
+          truth_level: "derived",
+          evidence_source: "reducer/rule-pack/ec2_uses_profile",
+        },
+      }),
+    ).toEqual({
+      name: "ec2_uses_profile",
+      version: "1.0.0",
+      truth_level: "derived",
+      evidence_source: "reducer/rule-pack/ec2_uses_profile",
+    });
+
+    // Cloud resource relationship row
+    expect(
+      itemRulePack({
+        evidence_source: "reducer/rule-pack/s3_logs_to",
+        truth_level: "derived",
+        rule_pack: "s3_logs_to",
+        rule_pack_version: "2.0.0",
+        rule_pack_provenance: {
+          name: "s3_logs_to",
+          version: "2.0.0",
+          truth_level: "derived",
+          evidence_source: "reducer/rule-pack/s3_logs_to",
+        },
+      }),
+    ).toEqual({
+      name: "s3_logs_to",
+      version: "2.0.0",
+      truth_level: "derived",
+      evidence_source: "reducer/rule-pack/s3_logs_to",
+    });
+
+    // Platform topology edge
+    expect(
+      itemRulePack({
+        evidence_source: "reducer/rule-pack/k8s_platform",
+        truth_level: "derived",
+        rule_pack: "k8s_platform",
+        rule_pack_version: "1.3.0",
+        rule_pack_provenance: {
+          name: "k8s_platform",
+          version: "1.3.0",
+          truth_level: "derived",
+          evidence_source: "reducer/rule-pack/k8s_platform",
+        },
+      }),
+    ).toEqual({
+      name: "k8s_platform",
+      version: "1.3.0",
+      truth_level: "derived",
+      evidence_source: "reducer/rule-pack/k8s_platform",
+    });
+
+    // Compare environment snapshot cloud resource
+    expect(
+      itemRulePack({
+        environment: "prod",
+        evidence_source: "reducer/rule-pack/s3_logs_to",
+        truth_level: "derived",
+        rule_pack: "s3_logs_to",
+        rule_pack_version: "1.0.0",
+        rule_pack_provenance: {
+          name: "s3_logs_to",
+          version: "1.0.0",
+          truth_level: "derived",
+          evidence_source: "reducer/rule-pack/s3_logs_to",
+        },
+      }),
+    ).toEqual({
+      name: "s3_logs_to",
+      version: "1.0.0",
+      truth_level: "derived",
+      evidence_source: "reducer/rule-pack/s3_logs_to",
+    });
+  });
+
+  it("parses flat string rule_pack with rule_pack_version, truth_level, and evidence_source", () => {
+    expect(
+      itemRulePack({
+        rule_pack: "rds_bind",
+        rule_pack_version: "1.1.0",
+        truth_level: "EXACT",
+        evidence_source: "reducer/rule-pack/rds_bind",
+        pack_digest: "sha256:deadbeef1234",
+        matched_rules: ["rds-host-match", 42, ""],
+      }),
+    ).toEqual({
+      name: "rds_bind",
+      version: "1.1.0",
+      pack_digest: "sha256:deadbeef1234",
+      truth_level: "exact",
+      evidence_source: "reducer/rule-pack/rds_bind",
+      matched_rules: ["rds-host-match"],
+    });
+
+    expect(itemRulePack({ rule_pack: "minimal_pack" })).toEqual({
+      name: "minimal_pack",
+    });
+
+    expect(
+      itemRulePack({
+        rule_pack: "invalid_truth_pack",
+        rule_pack_version: "0.1.0",
+        truth_level: "bogus",
+      }),
+    ).toEqual({
+      name: "invalid_truth_pack",
+      version: "0.1.0",
+    });
+  });
+
+  it("enforces structured precedence, partial same-pack backfill, and safe empty/malformed drops", () => {
+    // Nested provenance.rule_pack (code relationship story) takes precedence over
+    // flat string rule_pack so pack_digest and matched_rules are preserved.
+    expect(
+      itemRulePack({
+        rule_pack: "ec2_uses_profile",
+        rule_pack_version: "1.2.0",
+        truth_level: "derived",
+        evidence_source: "reducer/rule-pack/ec2_uses_profile",
+        provenance: {
+          rule_pack: {
+            name: "ec2_uses_profile",
+            version: "1.2.0",
+            pack_digest: "sha256:abcdef123456",
+            truth_level: "derived",
+            evidence_source: "reducer/rule-pack/ec2_uses_profile",
+            matched_rules: ["instance-profile-match"],
+          },
+        },
+      }),
+    ).toEqual({
+      name: "ec2_uses_profile",
+      version: "1.2.0",
+      pack_digest: "sha256:abcdef123456",
+      truth_level: "derived",
+      evidence_source: "reducer/rule-pack/ec2_uses_profile",
+      matched_rules: ["instance-profile-match"],
+    });
+
+    // Structured rule_pack object and nested truth.rule_pack shapes continue to work.
+    expect(
+      itemRulePack({
+        rule_pack: {
+          name: "object-pack",
+          version: "3.0.0",
+          truth_level: "heuristic",
+        },
+      }),
+    ).toEqual({
+      name: "object-pack",
+      version: "3.0.0",
+      truth_level: "heuristic",
+    });
+    expect(
+      itemRulePack({
+        truth: {
+          level: "exact",
+          rule_pack: { name: "truth-pack", version: "1.0.0" },
+        },
+      }),
+    ).toEqual({
+      name: "truth-pack",
+      version: "1.0.0",
+    });
+
+    // Partial rule_pack_provenance backfills missing fields from matching flat siblings
+    // without overwriting fields already set on rule_pack_provenance.
+    expect(
+      itemRulePack({
+        rule_pack: "s3_logs_to",
+        rule_pack_version: "2.0.0",
+        truth_level: "derived",
+        evidence_source: "reducer/rule-pack/s3_logs_to",
+        rule_pack_provenance: {
+          name: "s3_logs_to",
+          version: "2.1.0",
+        },
+      }),
+    ).toEqual({
+      name: "s3_logs_to",
+      version: "2.1.0",
+      truth_level: "derived",
+      evidence_source: "reducer/rule-pack/s3_logs_to",
+    });
+
+    // Conflicting pack names never cross-contaminate fields across packs;
+    // rule_pack_provenance wins cleanly.
+    expect(
+      itemRulePack({
+        rule_pack: "pack-b",
+        rule_pack_version: "9.9.9",
+        truth_level: "heuristic",
+        evidence_source: "reducer/rule-pack/pack-b",
+        rule_pack_provenance: {
+          name: "pack-a",
+          version: "1.0.0",
+        },
+      }),
+    ).toEqual({
+      name: "pack-a",
+      version: "1.0.0",
+    });
+
+    // Malformed rule_pack_provenance (missing name) falls back to valid flat rule_pack.
+    expect(
+      itemRulePack({
+        rule_pack_provenance: { version: "1.0.0" },
+        rule_pack: "fallback-pack",
+        rule_pack_version: "1.4.0",
+        truth_level: "derived",
+      }),
+    ).toEqual({
+      name: "fallback-pack",
+      version: "1.4.0",
+      truth_level: "derived",
+    });
+
+    // Nested provenance flat string fallback.
+    expect(
+      itemRulePack({
+        provenance: {
+          rule_pack: "nested-flat-pack",
+          rule_pack_version: "0.9.0",
+          truth_level: "heuristic",
+        },
+      }),
+    ).toEqual({
+      name: "nested-flat-pack",
+      version: "0.9.0",
+      truth_level: "heuristic",
+    });
+
+    // Empty, unnamed, and malformed items return undefined.
+    expect(itemRulePack(undefined)).toBeUndefined();
+    expect(itemRulePack(null)).toBeUndefined();
+    expect(itemRulePack({})).toBeUndefined();
+    expect(itemRulePack({ rule_pack: "" })).toBeUndefined();
+    expect(itemRulePack({ rule_pack: "   " })).toBeUndefined();
+    expect(itemRulePack({ rule_pack: 42 })).toBeUndefined();
+    expect(itemRulePack({ rule_pack_version: "1.0.0", truth_level: "derived" })).toBeUndefined();
+    expect(itemRulePack({ rule_pack_provenance: {} })).toBeUndefined();
+    expect(itemRulePack({ rule_pack_provenance: { version: "1.0.0" } })).toBeUndefined();
+  });
+
+  it("carries live eshu-api rule_pack_provenance and flat rule_pack onto Atlas nodes and edges", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.includes("/catalog")) {
+          return new Response(
+            JSON.stringify({
+              data: {
+                services: [
+                  {
+                    id: "workload:svc-live",
+                    name: "svc-live",
+                    repo_id: "repo:live-a",
+                    environments: ["prod"],
+                    rule_pack: "k8s_platform",
+                    rule_pack_version: "1.3.0",
+                    truth_level: "derived",
+                    evidence_source: "reducer/rule-pack/k8s_platform",
+                    rule_pack_provenance: {
+                      name: "k8s_platform",
+                      version: "1.3.0",
+                      truth_level: "derived",
+                      evidence_source: "reducer/rule-pack/k8s_platform",
+                    },
+                  },
+                ],
+              },
+              truth: {
+                level: "exact",
+                basis: "catalog_read_model",
+                capability: "catalog.list",
+                freshness: { state: "fresh" },
+              },
+              error: null,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url.includes("/ecosystem/dependency-graph")) {
+          return jsonResponse({
+            repositories: [
+              {
+                id: "repo:live-a",
+                name: "repo-live-a",
+                rule_pack: "codeowners_ownership",
+                rule_pack_version: "2.0.0",
+                truth_level: "derived",
+                edges: [
+                  {
+                    target_id: "repo:live-b",
+                    truth_level: "derived",
+                    evidence_source: "reducer/rule-pack/ec2_uses_profile",
+                    rule_pack: "ec2_uses_profile",
+                    rule_pack_version: "1.0.0",
+                    rule_pack_provenance: {
+                      name: "ec2_uses_profile",
+                      version: "1.0.0",
+                      truth_level: "derived",
+                      evidence_source: "reducer/rule-pack/ec2_uses_profile",
+                    },
+                  },
+                ],
+              },
+              { id: "repo:live-b", name: "repo-live-b", edges: [] },
+            ],
+          });
+        }
+        return jsonResponse({});
+      }),
+    );
+
+    const res = await fetchLiveAtlasGraph();
+    const svc = res.data?.nodes.find((n) => n.id === "workload:svc-live");
+    expect(svc?.rulePack).toEqual({
+      name: "k8s_platform",
+      version: "1.3.0",
+      truth_level: "derived",
+      evidence_source: "reducer/rule-pack/k8s_platform",
+    });
+    expect(svc?.provenance[0]?.rulePack?.name).toBe("k8s_platform");
+    expect(svc?.truth?.rule_pack?.version).toBe("1.3.0");
+
+    const repo = res.data?.nodes.find((n) => n.id === "repo:live-a");
+    expect(repo?.rulePack).toEqual({
+      name: "codeowners_ownership",
+      version: "2.0.0",
+      truth_level: "derived",
+    });
+
+    const depEdge = res.data?.edges.find(
+      (e) => e.source === "repo:live-a" && e.target === "repo:live-b",
+    );
+    expect(depEdge?.truthLevel).toBe("derived");
+    expect(depEdge?.rulePack).toEqual({
+      name: "ec2_uses_profile",
+      version: "1.0.0",
+      truth_level: "derived",
+      evidence_source: "reducer/rule-pack/ec2_uses_profile",
+    });
   });
 
   it("normalizes GET /api/v0/rule-packs list payloads", async () => {

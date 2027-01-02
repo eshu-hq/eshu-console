@@ -50,41 +50,98 @@ function asOptTruthLevel(v: unknown): TruthLevel | undefined {
   return isTruthLevel(s) ? s : undefined;
 }
 
+function parseMatchedRules(raw: unknown): readonly string[] | undefined {
+  const matched = asArr(raw)
+    .map((r) => asStr(r))
+    .filter(Boolean);
+  return matched.length > 0 ? matched : undefined;
+}
+
 // Parses an optional rule_pack provenance object. A pack without a name is not
 // provenance we can attribute, so it is dropped rather than rendered blank.
 export function parseProvenanceRulePack(raw: unknown): ProvenanceRulePack | undefined {
   const m = asMap(raw);
   const name = asStr(m.name);
   if (!name) return undefined;
-  const matched = asArr(m.matched_rules)
-    .map((r) => asStr(r))
-    .filter(Boolean);
   return {
     name,
     version: asOptStr(m.version),
     pack_digest: asOptStr(m.pack_digest),
     truth_level: asOptTruthLevel(m.truth_level),
     evidence_source: asOptStr(m.evidence_source),
-    matched_rules: matched.length > 0 ? matched : undefined,
+    matched_rules: parseMatchedRules(m.matched_rules),
   };
 }
 
-// Reads rule_pack from an item, falling back to item.provenance.rule_pack and
-// item.truth.rule_pack, which is where the API nests it on some read models.
-function itemRulePack(m: JsonMap): ProvenanceRulePack | undefined {
-  return (
-    parseProvenanceRulePack(m.rule_pack) ??
-    parseProvenanceRulePack(asMap(m.provenance).rule_pack) ??
-    parseProvenanceRulePack(asMap(m.truth).rule_pack)
-  );
+// Parses flat rule_pack provenance fields emitted alongside structured
+// provenance on catalog, cloud, topology, and compare rows.
+function parseFlatProvenanceRulePack(m: JsonMap): ProvenanceRulePack | undefined {
+  if (typeof m.rule_pack !== "string") return undefined;
+  const name = asStr(m.rule_pack);
+  if (!name) return undefined;
+  return {
+    name,
+    version: asOptStr(m.rule_pack_version),
+    pack_digest: asOptStr(m.pack_digest),
+    truth_level: asOptTruthLevel(m.truth_level),
+    evidence_source: asOptStr(m.evidence_source),
+    matched_rules: parseMatchedRules(m.matched_rules),
+  };
 }
 
-// Attaches envelope truth, preferring a per-item rule_pack when the envelope
-// does not already carry one.
+// Merges missing optional fields from a lower-precedence source only when both
+// blocks identify the same pack, preventing cross-pack field contamination.
+function mergeProvenanceRulePack(
+  primary: ProvenanceRulePack | undefined,
+  fallback: ProvenanceRulePack | undefined,
+): ProvenanceRulePack | undefined {
+  if (!primary) return fallback;
+  if (!fallback || primary.name !== fallback.name) return primary;
+  return {
+    name: primary.name,
+    version: primary.version ?? fallback.version,
+    pack_digest: primary.pack_digest ?? fallback.pack_digest,
+    truth_level: primary.truth_level ?? fallback.truth_level,
+    evidence_source: primary.evidence_source ?? fallback.evidence_source,
+    matched_rules: primary.matched_rules ?? fallback.matched_rules,
+  };
+}
+
+// Reads rule-pack provenance from an API item across all eshu-api wire shapes:
+// structured `rule_pack_provenance` (catalog, cloud, topology, compare),
+// object `rule_pack`, nested `provenance.rule_pack` (relationship story) or
+// `truth.rule_pack`, and flat string `rule_pack` with sibling fields.
+export function itemRulePack(raw: unknown): ProvenanceRulePack | undefined {
+  const m = asMap(raw);
+  const prov = asMap(m.provenance);
+  const truth = asMap(m.truth);
+
+  const candidates: readonly (ProvenanceRulePack | undefined)[] = [
+    parseProvenanceRulePack(m.rule_pack_provenance),
+    parseProvenanceRulePack(m.rule_pack),
+    parseProvenanceRulePack(prov.rule_pack_provenance),
+    parseProvenanceRulePack(prov.rule_pack),
+    parseProvenanceRulePack(truth.rule_pack_provenance),
+    parseProvenanceRulePack(truth.rule_pack),
+    parseFlatProvenanceRulePack(m),
+    parseFlatProvenanceRulePack(prov),
+    parseFlatProvenanceRulePack(truth),
+  ];
+
+  let resolved: ProvenanceRulePack | undefined;
+  for (const candidate of candidates) {
+    resolved = mergeProvenanceRulePack(resolved, candidate);
+  }
+  return resolved;
+}
+
+// Attaches envelope truth, preferring a valid envelope rule_pack and falling
+// back to a per-item rule_pack when the envelope does not carry one.
 function withRulePack(truth: EshuTruth | null, rulePack?: ProvenanceRulePack): EshuTruth | null {
   if (!truth) return null;
-  if (truth.rule_pack || !rulePack) return truth;
-  return { ...truth, rule_pack: rulePack };
+  const resolved = itemRulePack(truth) ?? rulePack;
+  if (!resolved) return truth;
+  return { ...truth, rule_pack: resolved };
 }
 
 const LANG_COLORS: Readonly<Record<string, string>> = {
