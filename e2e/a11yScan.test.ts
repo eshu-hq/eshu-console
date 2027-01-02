@@ -124,6 +124,45 @@ describe("auditAllPages", () => {
     expect(result.pageResults[1]?.error).not.toContain("ERR_INSUFFICIENT_RESOURCES");
     expect(listenerCount()).toBe(0);
   });
+
+  it("scans secondary a11yViews and fails closed when view preparation throws", async () => {
+    document.body.innerHTML = realPage;
+    const scanned: string[] = [];
+    const multiViewRoute: PageTest = {
+      ...route,
+      a11yViews: [
+        {
+          label: "Secondary — Broken Tab",
+          async prepare() {
+            throw new Error("tab button not found");
+          },
+        },
+        {
+          label: "Secondary — Working Tab",
+          async prepare() {
+            document.body.innerHTML = '<div class="page-shell"><h1>rule-packs-tab</h1></div>';
+          },
+        },
+      ],
+    };
+
+    const result = await auditAllPages(fakePage(), "http://127.0.0.1:1", [multiViewRoute], {
+      analyze: analyzer(scanned),
+    });
+
+    expect(scanned).toEqual(["checkout-api-service", "rule-packs-tab"]);
+    expect(result.unreadyPages).toBe(1);
+    expect(result.skippedPages).toBe(1);
+    expect(result.pageResults.map((r) => r.label)).toEqual([
+      "Workspace",
+      "Secondary — Broken Tab",
+      "Secondary — Working Tab",
+    ]);
+    expect(result.pageResults[0]?.error).toBeUndefined();
+    expect(result.pageResults[1]?.error).toContain("tab button not found");
+    expect(result.pageResults[2]?.error).toBeUndefined();
+    expect(coverageFailures(result, 86)).toEqual([notReady]);
+  });
 });
 
 describe("coverageFailures", () => {

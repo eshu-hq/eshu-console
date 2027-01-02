@@ -136,10 +136,40 @@ export async function auditAllPages(
 
       const status = results.violations.length > 0 ? "VIOL" : "OK";
       process.stdout.write(`  ${status} ${test.path} (${test.label})\n`);
+    } catch (err) {
+      skippedPages += 1;
+      const cause = err instanceof Error ? err.message : String(err);
+      // Console errors explain a skipped page; they do not fail a scanned one.
+      const msg =
+        consoleLog.errors.length > 0
+          ? `${cause}\n        console errors: ${consoleLog.errors.join("; ")}`
+          : cause;
+      pageResults.push({
+        path: test.path,
+        label: test.label,
+        violations: 0,
+        passes: 0,
+        incomplete: 0,
+        error: msg,
+      });
+      process.stdout.write(`  ERR ${test.path} (${test.label}): ${msg}\n`);
+      consoleLog.stop();
+      continue;
+    }
 
-      for (const view of test.a11yViews ?? []) {
-        await view.prepare(page);
-        await page.waitForTimeout(settleMs);
+    for (const view of test.a11yViews ?? []) {
+      try {
+        try {
+          await view.prepare(page);
+          await page.waitForTimeout(settleMs);
+        } catch (err) {
+          unreadyPages += 1;
+          const msg = err instanceof Error ? err.message : String(err);
+          throw new Error(`${msg}\n        on screen: ${await describeScreen(page)}`, {
+            cause: err,
+          });
+        }
+
         const viewResults = await analyze(page);
         pageResults.push({
           path: test.path,
@@ -159,27 +189,25 @@ export async function auditAllPages(
         }
         const viewStatus = viewResults.violations.length > 0 ? "VIOL" : "OK";
         process.stdout.write(`  ${viewStatus} ${test.path} (${view.label})\n`);
+      } catch (err) {
+        skippedPages += 1;
+        const cause = err instanceof Error ? err.message : String(err);
+        const msg =
+          consoleLog.errors.length > 0
+            ? `${cause}\n        console errors: ${consoleLog.errors.join("; ")}`
+            : cause;
+        pageResults.push({
+          path: test.path,
+          label: view.label,
+          violations: 0,
+          passes: 0,
+          incomplete: 0,
+          error: msg,
+        });
+        process.stdout.write(`  ERR ${test.path} (${view.label}): ${msg}\n`);
       }
-    } catch (err) {
-      skippedPages += 1;
-      const cause = err instanceof Error ? err.message : String(err);
-      // Console errors explain a skipped page; they do not fail a scanned one.
-      const msg =
-        consoleLog.errors.length > 0
-          ? `${cause}\n        console errors: ${consoleLog.errors.join("; ")}`
-          : cause;
-      pageResults.push({
-        path: test.path,
-        label: test.label,
-        violations: 0,
-        passes: 0,
-        incomplete: 0,
-        error: msg,
-      });
-      process.stdout.write(`  ERR ${test.path} (${test.label}): ${msg}\n`);
-    } finally {
-      consoleLog.stop();
     }
+    consoleLog.stop();
   }
 
   return { pageResults, structuredViolations, skippedPages, unreadyPages };
