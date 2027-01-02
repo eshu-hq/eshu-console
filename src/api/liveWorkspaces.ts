@@ -548,7 +548,7 @@ export async function fetchLiveAtlasGraph(): Promise<ApiResult<LiveAtlasModel>> 
     (r) => r.status === "ready",
   ).length;
   const truthLevel: TruthLevel =
-    overviewRes.truth?.level ?? (readyCount >= 3 ? "derived" : "partial");
+    asOptTruthLevel(overviewRes.truth?.level) ?? (readyCount >= 3 ? "derived" : "partial");
 
   return {
     status: readyCount > 0 ? "ready" : "degraded",
@@ -777,12 +777,16 @@ function freshnessSeverityRank(state?: string): number {
 function truthLevelRank(level?: TruthLevel): number {
   switch (level) {
     case "exact":
-      return 4;
+      return 6;
     case "derived":
-      return 3;
+      return 5;
     case "heuristic":
-      return 2;
+      return 4;
     case "partial":
+      return 3;
+    case "fallback":
+      return 2;
+    case "missing_evidence":
       return 1;
     case "not_observed":
       return 0;

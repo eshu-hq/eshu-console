@@ -34,7 +34,12 @@ import { CommandPalette } from "./components/CommandPalette";
 import { InspectorDrawer } from "./components/InspectorDrawer";
 import { KnowledgeGlobe } from "./components/KnowledgeGlobe";
 import { ServiceBlastGraph } from "./components/ServiceBlastGraph";
-import { normalizeTruthLevel, TruthBadge, truthToneClass } from "./components/TruthBadge";
+import {
+  normalizeTruthLevel,
+  TruthBadge,
+  truthLevelLabel,
+  truthToneClass,
+} from "./components/TruthBadge";
 import {
   FLEET_TRUTH,
   GRAPH_EDGES,
@@ -339,9 +344,9 @@ export function App(): React.JSX.Element {
                     : workspace === "security"
                       ? securityInitialTab === "correlation" && securityInitialCve
                         ? securityInitialCve
-                        : "Command & Query"
+                        : "Overview"
                       : workspace === "repositories"
-                        ? `${reposCount ?? "—"} Indexed Repos`
+                        ? `${reposCount ?? "—"} indexed repositories`
                         : workspace === "infra"
                           ? "Kubernetes & Cloud"
                           : "Pipeline & On-Call"}
@@ -401,7 +406,7 @@ export function App(): React.JSX.Element {
             type="button"
             className={`icon-btn ${dataMode === "live" ? "primary" : ""}`}
             onClick={() => setDataMode((m) => (m === "fixtures" ? "live" : "fixtures"))}
-            title="Switch between Live /eshu-api session and Real-Shape Fixtures"
+            title="Switch between live API data and sample data"
           >
             {dataMode === "live" ? <Radio size={13} /> : <Database size={13} />}
             {dataMode === "live" ? "Live API" : "Fixtures"}
@@ -409,11 +414,11 @@ export function App(): React.JSX.Element {
 
           <div
             className={`truth-pill source-pill src-connected ${truthToneClass(activeTruthLevel)}`}
-            title="Single-source-of-truth envelope"
+            title="Evidence strength for this view"
           >
             <span className="dot" />
             <span>
-              {isLive ? "Live · " : "Fixtures · "}Truth: {activeTruthLevel} ·{" "}
+              {isLive ? "Live · " : "Fixtures · "}Truth: {truthLevelLabel(activeTruthLevel)} ·{" "}
               {workloadsCount ?? "—"} workloads · {instancesCount ?? "—"} instances
             </span>
           </div>
@@ -439,9 +444,6 @@ export function App(): React.JSX.Element {
           );
         })}
         <div className="rail-spacer" />
-        <div className="rail-badge" title="Powered by @ui-sdk/react">
-          ui-sdk
-        </div>
       </nav>
 
       {/* Active Workspace */}
@@ -492,7 +494,7 @@ export function App(): React.JSX.Element {
                   fontSize: 13,
                 }}
               >
-                Loading live fleet topology from /eshu-api…
+                Loading the live fleet map…
               </div>
             ) : !selectedNode ? (
               <div
@@ -508,11 +510,11 @@ export function App(): React.JSX.Element {
                 <div>
                   <div style={{ fontSize: 14, color: "var(--text)", marginBottom: 6 }}>
                     {liveAtlas.status === "degraded"
-                      ? `Live Atlas degraded: ${liveAtlas.errorMessage ?? "API unavailable"}`
+                      ? `Live map unavailable: ${liveAtlas.errorMessage ?? "API unavailable"}`
                       : "No graph entities observed yet in this Eshu instance."}
                   </div>
                   <button type="button" className="icon-btn primary" onClick={liveAtlas.reload}>
-                    Retry Live Fetch
+                    Retry
                   </button>
                 </div>
               </div>

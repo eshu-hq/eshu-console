@@ -53,17 +53,19 @@ export function SignInShell({
       }
       if (challengeStatus === "must_change_password") {
         setError(
-          "Password rotation is required before opening the console. Rotate the local credential with your operator CLI or identity administrator.",
+          "Password rotation is required before opening the console. Ask your administrator to reset the local account password.",
         );
         return;
       }
-      setError("Additional authentication verification is required before sign-in can complete.");
+      setError("Additional verification is required before sign-in can finish.");
       return;
     }
     if (res.status === "ready" && res.httpStatus === 200) {
       onAuthenticated();
     } else {
-      setError(res.errorMessage ?? "Sign-in failed. Verify credentials and API connectivity.");
+      setError(
+        res.errorMessage ?? "Sign-in failed. Check the username, password, and API connection.",
+      );
     }
   };
 
@@ -291,7 +293,7 @@ export function SignInShell({
             style={{ width: "100%", justifyContent: "center" }}
             onClick={onSwitchToFixtures}
           >
-            Explore Synthetic Demo Fixtures (Offline Mode)
+            Explore sample data
           </button>
         </div>
       </div>
@@ -300,8 +302,8 @@ export function SignInShell({
         {apiReachable ? <ShieldCheck size={13} /> : <Lock size={13} />}
         <span>
           {apiReachable
-            ? `API Connected · ${latencyMs}ms · Browser Session CSRF Protected`
-            : "No /eshu-api upstream configured · Offline Fixture Mode available"}
+            ? `API connected · ${latencyMs}ms · signed-in session protected`
+            : "Cannot reach the Eshu API · sample data is available"}
         </span>
       </div>
     </main>

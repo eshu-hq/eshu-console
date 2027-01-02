@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
 import { SignInShell } from "./components/auth/SignInShell";
+import { truthLevelLabel } from "./components/TruthBadge";
 
 describe("App and SignInShell", () => {
   afterEach(() => {
@@ -31,7 +32,7 @@ describe("App and SignInShell", () => {
       expect(screen.getByText("Sign in to Eshu Console")).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /Explore Synthetic Demo Fixtures/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Explore sample data/i }));
     const storedAfter = JSON.parse(
       window.localStorage.getItem("eshu.console.environment") ?? "{}",
     ) as { mode?: string };
@@ -62,6 +63,12 @@ describe("App and SignInShell", () => {
     expect(html).toContain("System");
     expect(html).toContain("148 workloads");
     expect(html).toContain("312 instances");
+    expect(html).not.toContain("rail-badge");
+    expect(html).not.toContain(">ui-sdk<");
+    expect(html).not.toContain("Single-source-of-truth envelope");
+    expect(truthLevelLabel("missing_evidence")).toBe("missing evidence");
+    expect(truthLevelLabel("not_observed")).toBe("not observed");
+    expect(truthLevelLabel("fallback")).toBe("fallback");
   });
 
   it("renders SignInShell with validated SSO links and offline fixtures option", () => {
@@ -84,6 +91,7 @@ describe("App and SignInShell", () => {
     expect(html).toContain("Sign in to Eshu Console");
     expect(html).toContain("Continue with SSO");
     expect(html).toContain("/eshu-api/api/v0/auth/oidc/login?provider_config_id=oidc-1");
-    expect(html).toContain("API Connected · 42ms");
+    expect(html).toContain("API connected · 42ms");
+    expect(html).not.toContain("CSRF Protected");
   });
 });

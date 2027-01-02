@@ -157,7 +157,7 @@ export function ServiceStoryWorkspace({
           </div>
         ) : (
           <div className="panel-card" style={{ color: "var(--text-muted)", fontSize: 13 }}>
-            No services observed in `/api/v0/catalog` yet.
+            No services observed in <code>/api/v0/catalog</code> yet.
           </div>
         )}
       </div>

@@ -10,6 +10,8 @@ const TRUTH_LABELS: Readonly<Record<TruthLevel, string>> = {
   derived: "derived",
   heuristic: "heuristic",
   partial: "partial",
+  fallback: "fallback",
+  missing_evidence: "missing evidence",
   not_observed: "not observed",
 };
 
@@ -27,10 +29,15 @@ export function normalizeTruthLevel(
   return fallback;
 }
 
+// Human-readable operator label for a truth level (e.g., "missing evidence").
+export function truthLevelLabel(level: unknown, fallback: TruthLevel = "not_observed"): string {
+  return TRUTH_LABELS[normalizeTruthLevel(level, fallback)];
+}
+
 // CSS modifier shared by `.pill` and `.truth-pill` for a truth level.
 export function truthToneClass(level: unknown): string {
   const safe = normalizeTruthLevel(level);
-  return `truth-${safe.replace("_", "-")}`;
+  return `truth-${safe.replaceAll("_", "-")}`;
 }
 
 interface Props {

@@ -4,14 +4,20 @@
 
 import { isValidTraceparent, resolveTraceparent, TRACEPARENT_HEADER } from "./traceparent";
 
-export type TruthLevel = "exact" | "derived" | "heuristic" | "partial" | "not_observed";
+export type TruthLevel =
+  "exact" | "derived" | "heuristic" | "partial" | "fallback" | "missing_evidence" | "not_observed";
 
 // Canonical ordering of truth levels, strongest evidence first.
+// `fallback` is an API wire level. `missing_evidence` is the evidence-gap
+// label the API and UI emit when required proof is absent. `heuristic` and
+// `not_observed` remain console display levels used by fixtures and empty reads.
 export const TRUTH_LEVELS: readonly TruthLevel[] = [
   "exact",
   "derived",
   "heuristic",
   "partial",
+  "fallback",
+  "missing_evidence",
   "not_observed",
 ];
 

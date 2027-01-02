@@ -1,13 +1,37 @@
 // SPDX-License-Identifier: MIT
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ESHU_ENVELOPE_ACCEPT, EshuApiClient, readCsrfCookie } from "./client";
+import {
+  ESHU_ENVELOPE_ACCEPT,
+  EshuApiClient,
+  isTruthLevel,
+  readCsrfCookie,
+  TRUTH_LEVELS,
+} from "./client";
 import {
   normalizeServiceStory,
   probeBrowserSession,
   sanitizeLoginUrl,
   signInLocal,
 } from "./liveAdapters";
+
+describe("TruthLevel", () => {
+  it("accepts API fallback and missing_evidence alongside the console truth scale", () => {
+    expect(TRUTH_LEVELS).toEqual([
+      "exact",
+      "derived",
+      "heuristic",
+      "partial",
+      "fallback",
+      "missing_evidence",
+      "not_observed",
+    ]);
+    expect(isTruthLevel("fallback")).toBe(true);
+    expect(isTruthLevel("missing_evidence")).toBe(true);
+    expect(isTruthLevel("FALLBACK")).toBe(false);
+    expect(isTruthLevel("bogus")).toBe(false);
+  });
+});
 
 describe("readCsrfCookie", () => {
   it("prefers __Host-eshu_csrf over eshu_csrf and ignores malformed sibling % cookies", () => {
@@ -424,5 +448,23 @@ describe("normalizeServiceStory", () => {
     expect(story.environments).toHaveLength(2);
     expect(story.environments.find((e) => e.env === "dev")?.legacyWarning).toBe("Legacy Runtime");
     expect(story.environments.find((e) => e.env === "prod")?.mode).toBe("Hybrid");
+  });
+
+  it("preserves fallback and missing_evidence envelope truth instead of upgrading them", () => {
+    const fallbackStory = normalizeServiceStory(
+      { service_identity: { service_id: "workload:fallback", service_name: "fallback-svc" } },
+      12,
+      "live",
+      { level: "fallback", freshness: { state: "fresh" } },
+    );
+    expect(fallbackStory.truthLevel).toBe("fallback");
+
+    const missingStory = normalizeServiceStory(
+      { service_identity: { service_id: "workload:missing", service_name: "missing-svc" } },
+      12,
+      "live",
+      { level: "missing_evidence", freshness: { state: "unavailable" } },
+    );
+    expect(missingStory.truthLevel).toBe("missing_evidence");
   });
 });
