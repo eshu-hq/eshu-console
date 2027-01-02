@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: MIT
+import type { EshuTruth, ProvenanceRulePack, TruthLevel } from "../api/client";
 import type { WorkspaceId } from "../appRoutePaths";
-import { SYNTHETIC_FLEET } from "./realShapeFixtures";
+import { fixtureRulePackProvenance, SYNTHETIC_FLEET } from "./realShapeFixtures";
 
-export type { WorkspaceId };
+export type { TruthLevel, WorkspaceId };
 
 export type NodeLayer = "service" | "repo" | "cloud" | "security" | "incident";
-
-export type TruthLevel = "exact" | "partial" | "not_observed";
 
 export interface ProvenanceHop {
   readonly label: string;
   readonly status: "proven" | "not_observed";
   readonly detail: string;
+  readonly rulePack?: ProvenanceRulePack;
 }
 
 export interface GraphNode {
@@ -33,6 +33,8 @@ export interface GraphNode {
   readonly rawFindings: number;
   readonly provenance: readonly ProvenanceHop[];
   readonly metadata: Readonly<Record<string, string>>;
+  readonly truth?: EshuTruth | null;
+  readonly rulePack?: ProvenanceRulePack;
 }
 
 export interface GraphEdge {
@@ -41,6 +43,8 @@ export interface GraphEdge {
   readonly target: string;
   readonly verb: "BUILDS" | "RUNS_ON" | "ROUTES_TO" | "DEPENDS_ON" | "AFFECTS" | "ON_CALL";
   readonly confidence: "exact" | "inferred";
+  readonly truthLevel?: TruthLevel;
+  readonly rulePack?: ProvenanceRulePack;
 }
 
 export interface CorrelationBridge {
@@ -80,28 +84,6 @@ export const FLEET_TRUTH = {
   ruledOutFindings: SYNTHETIC_FLEET.codeRuledOut,
   freshnessSeconds: SYNTHETIC_FLEET.freshnessSeconds,
   truthLevel: "partial" as TruthLevel,
-  trackedIssues: [
-    {
-      repo: "fixture",
-      id: " / reconciliation",
-      title: "Simulated reconciliation backlog in fixture mode",
-    },
-    {
-      repo: "fixture",
-      id: " / edge-dns",
-      title: "Cloudflare edge collector unconfigured in fixture mode",
-    },
-    {
-      repo: "fixture",
-      id: " / correlation",
-      title: "Synthetic security correlation and service-story sample set",
-    },
-    {
-      repo: "fixture",
-      id: " / on-call",
-      title: "Sample on-call schedule deduplication and region metadata",
-    },
-  ],
 };
 
 export const CORRELATION_BRIDGES: readonly CorrelationBridge[] = [
@@ -148,6 +130,7 @@ export const GRAPH_NODES: readonly GraphNode[] = [
         label: "Image → K8s",
         status: "proven",
         detail: "cluster-prod-us/checkout (3 pods running)",
+        rulePack: fixtureRulePackProvenance("k8s-workload-image", "exact", ["digest-pinned-image"]),
       },
       { label: "K8s → Cloud / Edge", status: "proven", detail: "alb-checkout-prod → orders-db" },
       {
@@ -162,6 +145,19 @@ export const GRAPH_NODES: readonly GraphNode[] = [
       Ingress: "alb-checkout-prod",
       Database: "orders-db (rds/pg16)",
       "On-Call": "Platform Primary",
+    },
+    truth: {
+      level: "partial",
+      capability: "atlas.node_story",
+      profile: "fixtures",
+      basis: "synthetic_fixture_graph",
+      reason: "SBOM attestation not observed for the running image digest.",
+      freshness: {
+        state: "fresh",
+        observed_at: "2026-12-29T00:42:18Z",
+        detail: "Synthetic fixture generation",
+      },
+      rule_pack: fixtureRulePackProvenance("k8s-workload-image", "exact", ["digest-pinned-image"]),
     },
   },
   {
@@ -288,7 +284,7 @@ export const GRAPH_NODES: readonly GraphNode[] = [
     replicas: "2 / 2 healthy",
     lat: 35.6,
     lon: 139.7,
-    truthLevel: "partial",
+    truthLevel: "heuristic",
     latencyMs: 148,
     summary: "Partner feed ingestion and real-time catalog stock synchronization.",
     provenCves: 0,
@@ -361,7 +357,15 @@ export const GRAPH_NODES: readonly GraphNode[] = [
         status: "proven",
         detail: "GitHub Actions #4288 → build-and-deploy",
       },
-      { label: "CODEOWNERS", status: "proven", detail: "@acme-org/core-platform" },
+      {
+        label: "CODEOWNERS",
+        status: "proven",
+        detail: "@acme-org/core-platform",
+        rulePack: fixtureRulePackProvenance("codeowners-ownership", "derived", [
+          "root-catch-all",
+          "longest-path-wins",
+        ]),
+      },
     ],
     metadata: {
       Branch: "main (v2.4.1)",
@@ -492,7 +496,7 @@ export const GRAPH_NODES: readonly GraphNode[] = [
     owner: "security-platform",
     lat: 48.8,
     lon: 2.3,
-    truthLevel: "partial",
+    truthLevel: "derived",
     latencyMs: 94,
     summary: "European Cloudflare zone, WAF rulesets, and origin routing.",
     provenCves: 0,
@@ -599,6 +603,11 @@ export const GRAPH_EDGES: readonly GraphEdge[] = [
     target: "svc:checkout-api",
     verb: "BUILDS",
     confidence: "exact",
+    truthLevel: "derived",
+    rulePack: fixtureRulePackProvenance("codeowners-ownership", "derived", [
+      "longest-path-wins",
+      "team-handle-normalize",
+    ]),
   },
   {
     id: "e2",
@@ -606,6 +615,8 @@ export const GRAPH_EDGES: readonly GraphEdge[] = [
     target: "cloud:eks-prod-us-east",
     verb: "RUNS_ON",
     confidence: "exact",
+    truthLevel: "exact",
+    rulePack: fixtureRulePackProvenance("k8s-workload-image", "exact", ["digest-pinned-image"]),
   },
   {
     id: "e3",
@@ -669,6 +680,7 @@ export const GRAPH_EDGES: readonly GraphEdge[] = [
     target: "svc:checkout-api",
     verb: "DEPENDS_ON",
     confidence: "inferred",
+    truthLevel: "heuristic",
   },
   {
     id: "e12",

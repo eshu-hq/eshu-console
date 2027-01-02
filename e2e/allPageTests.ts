@@ -70,6 +70,12 @@ export const allTests: readonly PageTest[] = [
     async assert(page) {
       await expectHeadingOrText(page, "Pipeline");
       await expectHeadingOrText(page, "On-Call");
+      await page.getByRole("tab", { name: /Extensions & Rule Packs/i }).click();
+      await page
+        .getByRole("button", { name: "Inspect rule pack aws-ec2-uses-profile@1.2.0" })
+        .click();
+      await expectHeadingOrText(page, "Rule Pack: aws-ec2-uses-profile@1.2.0");
+      await expectHeadingOrText(page, "instance-profile-arn-match");
     },
   },
 ];

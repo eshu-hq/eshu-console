@@ -12,9 +12,12 @@ import {
   fetchLiveInfraWorkbench,
   fetchLiveRepositoriesHub,
   fetchLiveRepositoryDetail,
+  fetchLiveRulePackDetail,
+  fetchLiveRulePacks,
   fetchLiveSecurityWorkbench,
   fetchLiveServiceCatalog,
   fetchLiveSystemWorkbench,
+  parseProvenanceRulePack,
 } from "./liveWorkspaces";
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -34,6 +37,16 @@ interface OpenApiParam {
 interface OpenApiSpec {
   readonly paths: Record<string, Record<string, { readonly parameters?: readonly OpenApiParam[] }>>;
 }
+
+// Routes added upstream by eshu-hq/eshu#13811 that the vendored snapshot
+// predates. Their loaders degrade to an explicit "unavailable" state on 404,
+// so the console works against APIs with and without them. The tripwire test
+// below fails as soon as a refreshed snapshot serves one of these paths, which
+// forces its removal here: this list can only shrink.
+const PENDING_OPENAPI_SNAPSHOT_PATHS: readonly string[] = [
+  "/api/v0/rule-packs",
+  "/api/v0/rule-packs/placeholder",
+];
 
 describe("liveWorkspaces OpenAPI contract verification", () => {
   const specPath = resolve(import.meta.dirname, "../../testdata/openapi.generated.json.gz");
@@ -60,6 +73,7 @@ describe("liveWorkspaces OpenAPI contract verification", () => {
     for (const rawUrl of literalUrls) {
       const normalizedTemplate = rawUrl.replace(/\$\{[^}]+\}/g, "placeholder");
       const parsed = new URL(normalizedTemplate, "https://eshu.local");
+      if (PENDING_OPENAPI_SNAPSHOT_PATHS.includes(parsed.pathname)) continue;
       const matchedKey = matchOpenApiPath(parsed.pathname);
       expect(matchedKey, `OpenAPI path missing for ${rawUrl}`).toBeDefined();
 
@@ -83,6 +97,34 @@ describe("liveWorkspaces OpenAPI contract verification", () => {
           ).toContain(val);
         }
       }
+    }
+  });
+
+  it("keeps the pending-snapshot exception list shrink-only and in use", () => {
+    // Ceiling and uniqueness: new entries cannot be appended to dodge the
+    // contract check; a refreshed snapshot may only remove them.
+    expect(PENDING_OPENAPI_SNAPSHOT_PATHS.length).toBeLessThanOrEqual(2);
+    expect(new Set(PENDING_OPENAPI_SNAPSHOT_PATHS).size).toBe(
+      PENDING_OPENAPI_SNAPSHOT_PATHS.length,
+    );
+    const literalPaths = [...sourceText.matchAll(/["'`](\/api\/v0\/[^"'`]+)["'`]/g)].map(
+      (m) =>
+        new URL((m[1] ?? "").replace(/\$\{[^}]+\}/g, "placeholder"), "https://eshu.local").pathname,
+    );
+    for (const pending of PENDING_OPENAPI_SNAPSHOT_PATHS) {
+      expect(literalPaths, `${pending} is no longer requested; drop it`).toContain(pending);
+      const segs = pending.split("/").filter(Boolean);
+      const served = Object.keys(spec.paths).some((candidate) => {
+        const cSegs = candidate.split("/").filter(Boolean);
+        return (
+          cSegs.length === segs.length &&
+          cSegs.every((c, i) => (c.startsWith("{") && c.endsWith("}")) || c === segs[i])
+        );
+      });
+      expect(
+        served,
+        `snapshot now serves ${pending}; remove it from PENDING_OPENAPI_SNAPSHOT_PATHS`,
+      ).toBe(false);
     }
   });
 });
@@ -752,5 +794,235 @@ describe("liveWorkspaces OpenAPI payload adapters", () => {
     expect(sec.data?.model.findingsReadiness).toBeNull();
     expect(sec.data?.model.findingsStatus).toBe("degraded");
     expect(sec.data?.model.findingsError).toBe("Findings store unavailable");
+  });
+});
+
+describe("liveWorkspaces rule-pack provenance and catalog", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  function errorResponse(status: number, message: string): Response {
+    return new Response(JSON.stringify({ error: { code: "err", message } }), {
+      status,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  it("parses rule_pack provenance and drops unnamed or malformed packs", () => {
+    expect(parseProvenanceRulePack(undefined)).toBeUndefined();
+    expect(parseProvenanceRulePack({ version: "1.0.0" })).toBeUndefined();
+    expect(
+      parseProvenanceRulePack({
+        name: "pack-a",
+        version: "1.0.0",
+        pack_digest: "sha256:abc",
+        truth_level: "HEURISTIC",
+        evidence_source: "git.codeowners",
+        matched_rules: ["r1", 7, ""],
+      }),
+    ).toEqual({
+      name: "pack-a",
+      version: "1.0.0",
+      pack_digest: "sha256:abc",
+      truth_level: "heuristic",
+      evidence_source: "git.codeowners",
+      matched_rules: ["r1"],
+    });
+    expect(parseProvenanceRulePack({ name: "pack-b", truth_level: "bogus" })?.truth_level).toBe(
+      undefined,
+    );
+  });
+
+  it("carries rule_pack and truth envelopes onto live Atlas nodes and dependency edges", async () => {
+    const rulePack = {
+      name: "codeowners-ownership",
+      version: "2.0.0",
+      pack_digest: "sha256:5b2d8e4f6a1c",
+      truth_level: "derived",
+      evidence_source: "git.codeowners",
+      matched_rules: ["longest-path-wins"],
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.includes("/catalog")) {
+          return new Response(
+            JSON.stringify({
+              data: {
+                services: [
+                  {
+                    id: "workload:svc-a",
+                    name: "svc-a",
+                    repo_id: "repo:a",
+                    environments: ["prod-us"],
+                    rule_pack: rulePack,
+                  },
+                ],
+              },
+              truth: {
+                level: "exact",
+                basis: "catalog_read_model",
+                capability: "catalog.list",
+                freshness: { state: "fresh" },
+              },
+              error: null,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url.includes("/ecosystem/dependency-graph")) {
+          return jsonResponse({
+            repositories: [
+              {
+                id: "repo:a",
+                name: "repo-a",
+                edges: [
+                  {
+                    target_id: "repo:b",
+                    truth: { level: "heuristic" },
+                    provenance: { rule_pack: rulePack },
+                  },
+                ],
+              },
+              { id: "repo:b", name: "repo-b", edges: [] },
+            ],
+          });
+        }
+        return jsonResponse({});
+      }),
+    );
+
+    const res = await fetchLiveAtlasGraph();
+    const svc = res.data?.nodes.find((n) => n.id === "workload:svc-a");
+    expect(svc?.rulePack?.name).toBe("codeowners-ownership");
+    expect(svc?.provenance[0]?.rulePack?.truth_level).toBe("derived");
+    expect(svc?.truth?.basis).toBe("catalog_read_model");
+    expect(svc?.truth?.rule_pack?.name).toBe("codeowners-ownership");
+    const depEdge = res.data?.edges.find((e) => e.source === "repo:a" && e.target === "repo:b");
+    expect(depEdge?.truthLevel).toBe("heuristic");
+    expect(depEdge?.rulePack?.matched_rules).toEqual(["longest-path-wins"]);
+  });
+
+  it("normalizes GET /api/v0/rule-packs list payloads", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        jsonResponse({
+          rule_packs: [
+            {
+              name: "pack-a",
+              version: "1.0.0",
+              domain: "cloud.aws",
+              source: "builtin",
+              status: "active",
+              pack_digest: "sha256:aaaa",
+              granted_outputs: ["edge:USES_PROFILE", 3],
+              updated_at: null,
+            },
+            { version: "no-name" },
+          ],
+        }),
+      ),
+    );
+    const res = await fetchLiveRulePacks();
+    expect(res.status).toBe("ready");
+    expect(res.data?.availability).toBe("available");
+    expect(res.data?.packs).toHaveLength(1);
+    expect(res.data?.packs[0]).toMatchObject({
+      name: "pack-a",
+      domain: "cloud.aws",
+      granted_outputs: ["edge:USES_PROFILE"],
+      updated_at: null,
+    });
+  });
+
+  it("returns an unavailable notice on 404 and 503 instead of a degraded error", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => errorResponse(404, "route not found")),
+    );
+    const missing = await fetchLiveRulePacks();
+    expect(missing.status).toBe("ready");
+    expect(missing.httpStatus).toBe(404);
+    expect(missing.data?.availability).toBe("unavailable");
+    expect(missing.data?.notice).toContain("/api/v0/rule-packs");
+    expect(missing.errorMessage).toBeUndefined();
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => errorResponse(503, "rule pack registry not configured")),
+    );
+    const unconfigured = await fetchLiveRulePacks();
+    expect(unconfigured.status).toBe("ready");
+    expect(unconfigured.data?.availability).toBe("unavailable");
+    expect(unconfigured.data?.notice).toContain("rule pack registry not configured");
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => errorResponse(500, "boom")),
+    );
+    const broken = await fetchLiveRulePacks();
+    expect(broken.status).toBe("degraded");
+    expect(broken.data).toBeNull();
+    expect(broken.errorMessage).toBe("boom");
+  });
+
+  it("normalizes rule-pack detail, encodes the name, and falls back on 404", async () => {
+    const urls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        urls.push(url);
+        if (url.endsWith("/api/v0/rule-packs/pack%20a")) {
+          return jsonResponse({
+            rule_pack: {
+              name: "pack a",
+              version: "1.0.0",
+              domain: "d",
+              source: "s",
+              status: "active",
+              pack_digest: "sha256:bbbb",
+              rule_count: 2,
+              rules: [{ id: "r1" }, { id: "r2" }],
+              decision_counts: { admitted: 5, bogus: "x" },
+              inputs: null,
+            },
+          });
+        }
+        return errorResponse(404, "unknown pack");
+      }),
+    );
+    const res = await fetchLiveRulePackDetail("pack a");
+    expect(urls[0]).toContain("/api/v0/rule-packs/pack%20a");
+    expect(res.data?.availability).toBe("available");
+    expect(res.data?.detail).toMatchObject({
+      name: "pack a",
+      rule_count: 2,
+      decision_counts: { admitted: 5 },
+      inputs: null,
+    });
+
+    const missing = await fetchLiveRulePackDetail("ghost");
+    expect(missing.status).toBe("ready");
+    expect(missing.data?.availability).toBe("unavailable");
+    expect(missing.data?.detail).toBeNull();
+    expect(missing.data?.notice).toContain("ghost");
+  });
+
+  it("returns an unavailable notice instead of a degraded error when pack detail answers 503", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => errorResponse(503, "rule pack registry not configured")),
+    );
+    const res = await fetchLiveRulePackDetail("pack-a");
+    expect(res.status).toBe("ready");
+    expect(res.httpStatus).toBe(503);
+    expect(res.data?.availability).toBe("unavailable");
+    expect(res.data?.detail).toBeNull();
+    expect(res.data?.notice).toContain("HTTP 503");
+    expect(res.data?.notice).toContain("rule pack registry not configured");
+    expect(res.errorMessage).toBeUndefined();
   });
 });

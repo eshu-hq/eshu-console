@@ -34,6 +34,7 @@ import { CommandPalette } from "./components/CommandPalette";
 import { InspectorDrawer } from "./components/InspectorDrawer";
 import { KnowledgeGlobe } from "./components/KnowledgeGlobe";
 import { ServiceBlastGraph } from "./components/ServiceBlastGraph";
+import { TruthBadge, truthToneClass } from "./components/TruthBadge";
 import {
   FLEET_TRUTH,
   GRAPH_EDGES,
@@ -407,7 +408,7 @@ export function App(): React.JSX.Element {
           </button>
 
           <div
-            className={`truth-pill source-pill src-connected ${activeTruthLevel === "exact" ? "" : "partial"}`}
+            className={`truth-pill source-pill src-connected ${truthToneClass(activeTruthLevel)}`}
             title="Single-source-of-truth envelope"
           >
             <span className="dot" />
@@ -580,11 +581,7 @@ export function App(): React.JSX.Element {
                         <td className="mono">{n.region}</td>
                         <td className="mono">{n.owner}</td>
                         <td>
-                          <span
-                            className={`pill ${n.truthLevel === "exact" ? "proven" : "not-observed"}`}
-                          >
-                            {n.truthLevel}
-                          </span>
+                          <TruthBadge level={n.truthLevel} />
                         </td>
                         <td
                           className="mono"

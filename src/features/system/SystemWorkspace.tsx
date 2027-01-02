@@ -3,6 +3,7 @@ import { Download } from "lucide-react";
 import type React from "react";
 import { useMemo } from "react";
 
+import { RulePacksPanel } from "./RulePacksPanel";
 import { fetchLiveSystemWorkbench } from "../../api/liveWorkspaces";
 import {
   buildSyntheticOnCallRows,
@@ -132,6 +133,9 @@ export function SystemWorkspace({ dataMode = "fixtures" }: Props): React.JSX.Ele
           </TabsTab>
           <TabsTab value="auth" className="tabs-tab">
             Access &amp; Auth
+          </TabsTab>
+          <TabsTab value="extensions" className="tabs-tab">
+            Extensions &amp; Rule Packs
           </TabsTab>
           <TabsIndicator className="tabs-indicator" />
         </TabsList>
@@ -354,6 +358,10 @@ export function SystemWorkspace({ dataMode = "fixtures" }: Props): React.JSX.Ele
               </div>
             ))}
           </div>
+        </TabsPanel>
+
+        <TabsPanel value="extensions" className="tabs-panel">
+          <RulePacksPanel dataMode={dataMode} />
         </TabsPanel>
       </Tabs>
     </div>

@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: MIT
 // 100% synthetic demo fixtures structured to match canonical Eshu /api/v0/* wire shapes.
 
-import type { TruthLevel } from "../api/client";
+import type {
+  ProvenanceRulePack,
+  RulePackDetail,
+  RulePackSummary,
+  TruthLevel,
+} from "../api/client";
 import type { OnCallResponder } from "../utils/exportDossier";
 
 export interface ServiceEnvironmentRow {
@@ -1294,3 +1299,158 @@ export const SYSTEM_OPS_REAL_DATA = {
     },
   ],
 };
+
+// ---------------------------------------------------------------------------
+// Extensions & Rule Packs (GET /api/v0/rule-packs, GET /api/v0/rule-packs/{name})
+// ---------------------------------------------------------------------------
+
+// Synthetic rule-pack detail records shaped like the eshu-api rule-pack wire
+// contract. Digests are synthetic and do not identify any published pack.
+export const RULE_PACK_DETAILS: readonly RulePackDetail[] = [
+  {
+    name: "aws-ec2-uses-profile",
+    version: "1.2.0",
+    domain: "cloud.aws",
+    source: "builtin",
+    status: "active",
+    pack_digest: "sha256:3f9a1c27b84e5d0a6c1f2e3d4b5a69788796a5b4c3d2e1f00112233445566778",
+    evidence_source: "aws_cloud.ec2_instance",
+    worker_lane: "reducer.cloud",
+    provenance_prefix: "rule_pack:aws-ec2-uses-profile",
+    description:
+      "Links EC2 instances to the IAM instance profile they launch with, so blast radius follows the granted role.",
+    granted_outputs: ["edge:USES_PROFILE"],
+    updated_at: "2026-12-28T18:04:11Z",
+    created_at: "2026-11-02T09:15:00Z",
+    readiness_phase: "serving",
+    rule_count: 3,
+    inputs: ["aws_cloud.ec2_instance", "aws_cloud.iam_instance_profile"],
+    grants: [{ output: "edge:USES_PROFILE", scope: "cloud.aws" }],
+    rules: [
+      { id: "instance-profile-arn-match", kind: "join" },
+      { id: "instance-profile-name-match", kind: "join" },
+      { id: "terminated-instance-skip", kind: "filter" },
+    ],
+    decision_counts: { admitted: 1184, rejected: 22, ambiguous: 3 },
+  },
+  {
+    name: "aws-s3-logs-to",
+    version: "0.9.1",
+    domain: "cloud.aws",
+    source: "builtin",
+    status: "shadow",
+    pack_digest: "sha256:a7c4e2f1093b6d5e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e",
+    evidence_source: "aws_cloud.s3_bucket",
+    worker_lane: "reducer.cloud",
+    provenance_prefix: "rule_pack:aws-s3-logs-to",
+    description:
+      "Derives LOGS_TO edges from S3 server access logging targets. Runs in shadow mode until decision parity is proven.",
+    granted_outputs: ["edge:LOGS_TO"],
+    updated_at: "2026-12-27T07:41:52Z",
+    created_at: "2026-12-01T12:00:00Z",
+    readiness_phase: "shadow",
+    rule_count: 2,
+    inputs: ["aws_cloud.s3_bucket"],
+    grants: [{ output: "edge:LOGS_TO", scope: "cloud.aws" }],
+    rules: [
+      { id: "access-log-target-bucket", kind: "join" },
+      { id: "self-logging-skip", kind: "filter" },
+    ],
+    decision_counts: { admitted: 412, rejected: 9, ambiguous: 0 },
+  },
+  {
+    name: "codeowners-ownership",
+    version: "2.0.0",
+    domain: "ownership",
+    source: "builtin",
+    status: "active",
+    pack_digest: "sha256:5b2d8e4f6a1c3b7d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d",
+    evidence_source: "git.codeowners",
+    worker_lane: "reducer.ownership",
+    provenance_prefix: "rule_pack:codeowners-ownership",
+    description:
+      "Maps CODEOWNERS path patterns to owning teams for repositories and the workloads they build.",
+    granted_outputs: { edges: ["OWNED_BY"], properties: ["owner_team"] },
+    updated_at: "2026-12-29T00:12:40Z",
+    created_at: "2026-10-14T16:30:00Z",
+    readiness_phase: "serving",
+    rule_count: 4,
+    inputs: { facts: ["git.codeowners", "git.repository"] },
+    grants: { OWNED_BY: "repository,workload", owner_team: "repository" },
+    rules: [
+      { id: "root-catch-all", kind: "match" },
+      { id: "longest-path-wins", kind: "resolve" },
+      { id: "team-handle-normalize", kind: "normalize" },
+      { id: "empty-owner-skip", kind: "filter" },
+    ],
+    decision_counts: { admitted: 3104, rejected: 57, ambiguous: 18 },
+  },
+  {
+    name: "k8s-workload-image",
+    version: "1.4.3",
+    domain: "kubernetes",
+    source: "extension",
+    status: "active",
+    pack_digest: "sha256:c1e9d3b5a7f2e4c6b8d0a1f3e5c7b9d2f4a6c8e0b1d3f5a7c9e2b4d6f8a0c1e3",
+    evidence_source: "kubernetes_live.pod_spec",
+    worker_lane: "reducer.kubernetes",
+    provenance_prefix: "rule_pack:k8s-workload-image",
+    description: "Binds running Kubernetes workloads to the OCI image digests in their pod specs.",
+    granted_outputs: ["edge:RUNS_IMAGE", "property:image_digest"],
+    updated_at: "2026-12-29T00:40:03Z",
+    created_at: "2026-09-21T08:00:00Z",
+    readiness_phase: "serving",
+    rule_count: 3,
+    inputs: ["kubernetes_live.pod_spec", "oci_registry.manifest"],
+    grants: [
+      { output: "edge:RUNS_IMAGE", scope: "kubernetes" },
+      { output: "property:image_digest", scope: "kubernetes" },
+    ],
+    rules: [
+      { id: "digest-pinned-image", kind: "join" },
+      { id: "tag-resolved-digest", kind: "join" },
+      { id: "init-container-skip", kind: "filter" },
+    ],
+    decision_counts: { admitted: 804, rejected: 31, ambiguous: 12 },
+  },
+];
+
+export function toRulePackSummary(detail: RulePackDetail): RulePackSummary {
+  return {
+    name: detail.name,
+    version: detail.version,
+    domain: detail.domain,
+    source: detail.source,
+    status: detail.status,
+    pack_digest: detail.pack_digest,
+    evidence_source: detail.evidence_source,
+    worker_lane: detail.worker_lane,
+    provenance_prefix: detail.provenance_prefix,
+    description: detail.description,
+    granted_outputs: detail.granted_outputs,
+    updated_at: detail.updated_at,
+  };
+}
+
+export const RULE_PACK_SUMMARIES: readonly RulePackSummary[] =
+  RULE_PACK_DETAILS.map(toRulePackSummary);
+
+// Builds fixture provenance for a fact or edge produced by one of the
+// synthetic rule packs above, so Atlas provenance and the rule-pack catalog
+// always agree on name, version, digest, and evidence source.
+export function fixtureRulePackProvenance(
+  name: string,
+  truthLevel: TruthLevel,
+  matchedRules: readonly string[],
+): ProvenanceRulePack {
+  const pack = RULE_PACK_DETAILS.find((p) => p.name === name);
+  if (!pack) throw new Error(`unknown fixture rule pack: ${name}`);
+  return {
+    name: pack.name,
+    version: pack.version,
+    pack_digest: pack.pack_digest,
+    truth_level: truthLevel,
+    evidence_source: pack.evidence_source,
+    matched_rules: matchedRules,
+  };
+}

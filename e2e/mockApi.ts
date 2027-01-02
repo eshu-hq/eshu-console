@@ -16,6 +16,81 @@ export function envelope<T>(data: T, capability: string, error: unknown = null) 
   return { data, error, truth: { ...truth, capability } };
 }
 
+// Synthetic rule-pack catalog served by GET /api/v0/rule-packs{,/:name}.
+export const mockRulePacks = [
+  {
+    name: "aws-ec2-uses-profile",
+    version: "1.2.0",
+    domain: "cloud.aws",
+    source: "builtin",
+    status: "active",
+    pack_digest: "sha256:3f9a1c27b84e5d0a6c1f2e3d4b5a69788796a5b4c3d2e1f00112233445566778",
+    evidence_source: "aws_cloud.ec2_instance",
+    worker_lane: "reducer.cloud",
+    provenance_prefix: "rule_pack:aws-ec2-uses-profile",
+    description: "Links EC2 instances to the IAM instance profile they launch with.",
+    granted_outputs: ["edge:USES_PROFILE"],
+    updated_at: "2026-12-28T18:04:11Z",
+    created_at: "2026-11-02T09:15:00Z",
+    readiness_phase: "serving",
+    rule_count: 2,
+    inputs: ["aws_cloud.ec2_instance", "aws_cloud.iam_instance_profile"],
+    grants: [{ output: "edge:USES_PROFILE", scope: "cloud.aws" }],
+    rules: [
+      { id: "instance-profile-arn-match", kind: "join" },
+      { id: "terminated-instance-skip", kind: "filter" },
+    ],
+    decision_counts: { admitted: 1184, rejected: 22 },
+  },
+  {
+    name: "codeowners-ownership",
+    version: "2.0.0",
+    domain: "ownership",
+    source: "builtin",
+    status: "shadow",
+    pack_digest: "sha256:5b2d8e4f6a1c3b7d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d",
+    evidence_source: "git.codeowners",
+    worker_lane: "reducer.ownership",
+    provenance_prefix: "rule_pack:codeowners-ownership",
+    description: "Maps CODEOWNERS path patterns to owning teams.",
+    granted_outputs: { edges: ["OWNED_BY"] },
+    updated_at: "2026-12-29T00:12:40Z",
+    created_at: "2026-10-14T16:30:00Z",
+    readiness_phase: "shadow",
+    rule_count: 1,
+    inputs: { facts: ["git.codeowners"] },
+    grants: { OWNED_BY: "repository" },
+    rules: [{ id: "longest-path-wins", kind: "resolve" }],
+    decision_counts: { admitted: 3104, rejected: 57 },
+  },
+];
+
+const mockRulePackProvenance = {
+  name: "codeowners-ownership",
+  version: "2.0.0",
+  pack_digest: mockRulePacks[1]!.pack_digest,
+  truth_level: "derived" as const,
+  evidence_source: "git.codeowners",
+  matched_rules: ["longest-path-wins"],
+};
+
+function rulePackSummary(pack: (typeof mockRulePacks)[number]) {
+  return {
+    name: pack.name,
+    version: pack.version,
+    domain: pack.domain,
+    source: pack.source,
+    status: pack.status,
+    pack_digest: pack.pack_digest,
+    evidence_source: pack.evidence_source,
+    worker_lane: pack.worker_lane,
+    provenance_prefix: pack.provenance_prefix,
+    description: pack.description,
+    granted_outputs: pack.granted_outputs,
+    updated_at: pack.updated_at,
+  };
+}
+
 export async function installMockApi(page: Page): Promise<void> {
   await page.route("**/eshu-api/**", async (route) => {
     const request = route.request();
@@ -93,6 +168,7 @@ export async function installMockApi(page: Page): Promise<void> {
                   domain: "commerce",
                   environments: ["prod-us-east-1", "staging-us-east-1"],
                   instance_count: 6,
+                  rule_pack: mockRulePackProvenance,
                 },
                 {
                   id: "workload:repository:r_10000002:edge-ab-proxy",
@@ -139,7 +215,14 @@ export async function installMockApi(page: Page): Promise<void> {
                   file_count: 540,
                   entity_count: 4820,
                   languages: ["typescript", "yaml"],
-                  edges: [{ target_id: "repository:r_10000002", verb: "CALLS" }],
+                  edges: [
+                    {
+                      target_id: "repository:r_10000002",
+                      verb: "CALLS",
+                      truth_level: "derived",
+                      rule_pack: mockRulePackProvenance,
+                    },
+                  ],
                 },
                 {
                   id: "repository:r_10000002",
@@ -822,6 +905,35 @@ export async function installMockApi(page: Page): Promise<void> {
             "incidents.oncall",
           ),
         ),
+      });
+    }
+
+    if (method === "GET" && path === "/api/v0/rule-packs") {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(
+          envelope({ rule_packs: mockRulePacks.map(rulePackSummary) }, "rule_packs.list"),
+        ),
+      });
+    }
+
+    if (method === "GET" && path.startsWith("/api/v0/rule-packs/")) {
+      const name = decodeURIComponent(path.slice("/api/v0/rule-packs/".length));
+      const pack = mockRulePacks.find((p) => p.name === name);
+      if (!pack) {
+        return route.fulfill({
+          status: 404,
+          contentType: "application/json",
+          body: JSON.stringify({
+            error: { code: "not_found", message: `rule pack ${name} not found` },
+          }),
+        });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(envelope(pack, "rule_packs.detail")),
       });
     }
 

@@ -13,6 +13,17 @@ export interface AsyncResourceState<T> {
   readonly reload: () => void;
 }
 
+type StoredState<T> = Omit<AsyncResourceState<T>, "reload"> & { readonly key: string | null };
+
+const IDLE_STATE = {
+  status: "idle",
+  data: null,
+  truth: null,
+  errorMessage: null,
+  httpStatus: 0,
+  latencyMs: 0,
+} as const;
+
 export function useAsyncResource<T>(
   enabled: boolean,
   key: string,
@@ -23,7 +34,11 @@ export function useAsyncResource<T>(
   fetcherRef.current = fetcher;
   const lastKeyRef = useRef<string | null>(null);
 
-  const [state, setState] = useState<Omit<AsyncResourceState<T>, "reload">>(() => ({
+  // `key` records which resource key the stored state belongs to, so a render
+  // that changes the key never returns the previous key's data, error, or
+  // status before the effect below has run.
+  const [state, setState] = useState<StoredState<T>>(() => ({
+    key: enabled ? key : null,
     status: enabled ? "loading" : "idle",
     data: null,
     truth: null,
@@ -40,6 +55,7 @@ export function useAsyncResource<T>(
     if (!enabled) {
       lastKeyRef.current = null;
       setState({
+        key: null,
         status: "idle",
         data: null,
         truth: null,
@@ -56,6 +72,7 @@ export function useAsyncResource<T>(
     let cancelled = false;
     setState((prev) => ({
       ...prev,
+      key,
       status: "loading",
       data: keyChanged ? null : prev.data,
       truth: keyChanged ? null : prev.truth,
@@ -67,6 +84,7 @@ export function useAsyncResource<T>(
       .then((res) => {
         if (cancelled) return;
         setState({
+          key,
           status: res.status === "ready" ? "ready" : "degraded",
           data: res.data,
           truth: res.truth,
@@ -78,6 +96,7 @@ export function useAsyncResource<T>(
       .catch((err: unknown) => {
         if (cancelled) return;
         setState({
+          key,
           status: "degraded",
           data: null,
           truth: null,
@@ -92,5 +111,12 @@ export function useAsyncResource<T>(
     };
   }, [enabled, key, nonce]);
 
-  return { ...state, reload };
+  const { key: stateKey, ...current } = state;
+  if (!enabled) {
+    return stateKey === null ? { ...current, reload } : { ...IDLE_STATE, reload };
+  }
+  if (stateKey !== key) {
+    return { ...IDLE_STATE, status: "loading", reload };
+  }
+  return { ...current, reload };
 }

@@ -1,7 +1,9 @@
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
-import { ArrowRight, CheckCircle2, AlertTriangle, ExternalLink } from "lucide-react";
+import { ArrowRight, CheckCircle2, AlertTriangle } from "lucide-react";
 import type React from "react";
 
+import { RulePackProvenance } from "./RulePackProvenance";
+import { TruthBadge } from "./TruthBadge";
 import type { LiveAtlasFleetSecurity } from "../api/liveWorkspaces";
 import {
   CORRELATION_BRIDGES,
@@ -22,6 +24,10 @@ interface Props {
   readonly onSelectNode: (node: GraphNode) => void;
 }
 
+function orDash(value: string | undefined): string {
+  return value && value.trim() !== "" ? value : "—";
+}
+
 export function InspectorDrawer({
   dataMode = "fixtures",
   liveFleetSecurity = null,
@@ -35,6 +41,9 @@ export function InspectorDrawer({
   const isLive = dataMode === "live";
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   const relatedEdges = edges.filter((e) => e.source === node.id || e.target === node.id);
+  const truth = node.truth ?? null;
+  const rulePack = node.rulePack ?? truth?.rule_pack;
+  const dataSourceLabel = isLive ? "Live /eshu-api" : "Fixtures (synthetic)";
 
   return (
     <aside className="inspector" aria-label="Node truth inspector">
@@ -58,9 +67,7 @@ export function InspectorDrawer({
           <span>·</span>
           <span className="mono">{node.region}</span>
           <span>·</span>
-          <span className={`pill ${node.truthLevel === "exact" ? "proven" : "not-observed"}`}>
-            truth: {node.truthLevel}
-          </span>
+          <TruthBadge level={node.truthLevel} prefix="truth" />
         </div>
       </div>
 
@@ -97,7 +104,7 @@ export function InspectorDrawer({
           <div className="card">
             {node.provenance.map((hop) => (
               <div key={hop.label} className="prov-row">
-                <div>
+                <div style={{ minWidth: 0 }}>
                   <div style={{ fontWeight: 500 }}>{hop.label}</div>
                   <div
                     className="mono"
@@ -105,6 +112,7 @@ export function InspectorDrawer({
                   >
                     {hop.detail}
                   </div>
+                  {hop.rulePack ? <RulePackProvenance rulePack={hop.rulePack} compact /> : null}
                 </div>
                 <span className={`pill ${hop.status === "proven" ? "proven" : "not-observed"}`}>
                   {hop.status === "proven" ? (
@@ -152,7 +160,7 @@ export function InspectorDrawer({
               if (!peer) return null;
               return (
                 <div key={edge.id} className="prov-row">
-                  <div>
+                  <div style={{ minWidth: 0 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                       <span
                         className="layer-dot"
@@ -180,8 +188,12 @@ export function InspectorDrawer({
                     >
                       {outbound ? `→ ${edge.verb}` : `← ${edge.verb}`} · {edge.confidence}
                     </div>
+                    {edge.rulePack ? <RulePackProvenance rulePack={edge.rulePack} compact /> : null}
                   </div>
-                  <span className="pill">{peer.kind}</span>
+                  <div className="edge-badges">
+                    {edge.truthLevel ? <TruthBadge level={edge.truthLevel} /> : null}
+                    <span className="pill">{peer.kind}</span>
+                  </div>
                 </div>
               );
             })}
@@ -219,13 +231,14 @@ export function InspectorDrawer({
                 lineHeight: 1.45,
               }}
             >
-              Unlike the legacy console, ruled-out findings (
+              Ruled-out findings (
               {isLive
                 ? liveFleetSecurity
                   ? liveFleetSecurity.codeRuledOut.toLocaleString()
                   : "—"
                 : FLEET_TRUTH.ruledOutFindings.toLocaleString()}
-              ) are never summed into "urgent vulnerabilities affecting software we run."
+              ) are reported separately and are not counted as vulnerabilities affecting running
+              software.
             </p>
           </div>
 
@@ -308,43 +321,57 @@ export function InspectorDrawer({
           <div className="card">
             <div className="kv-row">
               <span>truth.level</span>
-              <span>{node.truthLevel}</span>
+              <TruthBadge level={truth?.level ?? node.truthLevel} />
             </div>
             <div className="kv-row">
-              <span>{isLive ? "data.source" : "truth.freshness"}</span>
-              <span>{isLive ? "Live /eshu-api" : `${FLEET_TRUTH.freshnessSeconds}s ago`}</span>
+              <span>truth.basis</span>
+              <span>{orDash(truth?.basis)}</span>
+            </div>
+            <div className="kv-row">
+              <span>truth.capability</span>
+              <span>{orDash(truth?.capability)}</span>
+            </div>
+            <div className="kv-row">
+              <span>truth.profile</span>
+              <span>{orDash(truth?.profile)}</span>
+            </div>
+            <div className="kv-row">
+              <span>truth.freshness.state</span>
+              <span>{orDash(truth?.freshness?.state)}</span>
+            </div>
+            <div className="kv-row">
+              <span>truth.freshness.observed_at</span>
+              <span>{orDash(truth?.freshness?.observed_at)}</span>
+            </div>
+            <div className="kv-row">
+              <span>truth.freshness.detail</span>
+              <span>{orDash(truth?.freshness?.detail)}</span>
+            </div>
+            <div className="kv-row">
+              <span>truth.reason</span>
+              <span>{orDash(truth?.reason)}</span>
+            </div>
+            <div className="kv-row">
+              <span>data.source</span>
+              <span>{dataSourceLabel}</span>
             </div>
             <div className="kv-row">
               <span>query.latency_ms</span>
               <span>{node.latencyMs}ms</span>
             </div>
-            <div className="kv-row">
-              <span>canonical.owner</span>
-              <span>eshu-api native</span>
-            </div>
           </div>
 
-          {!isLive ? (
-            <>
-              <h2 className="section-label">Fixture Mode Notes</h2>
-              <div className="card">
-                {FLEET_TRUTH.trackedIssues.map((iss) => (
-                  <div key={`${iss.repo}${iss.id}`} className="prov-row">
-                    <div>
-                      <div className="mono" style={{ fontSize: 11, color: "var(--cyan)" }}>
-                        {iss.repo}
-                        {iss.id}
-                      </div>
-                      <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 2 }}>
-                        {iss.title}
-                      </div>
-                    </div>
-                    <ExternalLink size={12} color="#71717a" />
-                  </div>
-                ))}
+          <h2 className="section-label">Rule Pack Provenance</h2>
+          <div className="card">
+            {rulePack ? (
+              <RulePackProvenance rulePack={rulePack} />
+            ) : (
+              <div className="kv-row">
+                <span>truth.rule_pack</span>
+                <span>—</span>
               </div>
-            </>
-          ) : null}
+            )}
+          </div>
         </TabsPanel>
       </Tabs>
 

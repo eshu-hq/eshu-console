@@ -4,7 +4,58 @@
 
 import { isValidTraceparent, resolveTraceparent, TRACEPARENT_HEADER } from "./traceparent";
 
-export type TruthLevel = "exact" | "derived" | "partial" | "not_observed";
+export type TruthLevel = "exact" | "derived" | "heuristic" | "partial" | "not_observed";
+
+// Canonical ordering of truth levels, strongest evidence first.
+export const TRUTH_LEVELS: readonly TruthLevel[] = [
+  "exact",
+  "derived",
+  "heuristic",
+  "partial",
+  "not_observed",
+];
+
+export function isTruthLevel(value: unknown): value is TruthLevel {
+  return typeof value === "string" && (TRUTH_LEVELS as readonly string[]).includes(value);
+}
+
+// Rule-pack provenance attached to a fact, edge, or truth envelope when a
+// declarative rule pack produced or admitted it.
+export interface ProvenanceRulePack {
+  readonly name: string;
+  readonly version?: string;
+  readonly pack_digest?: string;
+  readonly truth_level?: TruthLevel;
+  readonly evidence_source?: string;
+  readonly matched_rules?: readonly string[];
+}
+
+// One row of GET /api/v0/rule-packs.
+export interface RulePackSummary {
+  readonly name: string;
+  readonly version: string;
+  readonly domain: string;
+  readonly source: string;
+  readonly status: string;
+  readonly pack_digest: string;
+  readonly evidence_source?: string;
+  readonly worker_lane?: string;
+  readonly provenance_prefix?: string;
+  readonly description?: string;
+  readonly granted_outputs?: readonly string[] | Readonly<Record<string, unknown>> | null;
+  readonly updated_at?: string | null;
+}
+
+// GET /api/v0/rule-packs/{name}.
+export interface RulePackDetail extends RulePackSummary {
+  readonly created_at?: string | null;
+  readonly readiness_phase?: string;
+  readonly rule_count?: number;
+  readonly inputs?: readonly unknown[] | Readonly<Record<string, unknown>> | null;
+  readonly grants?: readonly unknown[] | Readonly<Record<string, unknown>> | null;
+  readonly rules?: readonly unknown[] | Readonly<Record<string, unknown>> | null;
+  readonly decision_counts?: Readonly<Record<string, number>> | readonly unknown[] | null;
+}
 
 export interface EshuTruthFreshness {
   readonly state?: string;
@@ -26,6 +77,7 @@ export interface EshuTruth {
   readonly basis?: string;
   readonly reason?: string;
   readonly freshness?: EshuTruthFreshness;
+  readonly rule_pack?: ProvenanceRulePack;
 }
 
 export interface EshuError {
