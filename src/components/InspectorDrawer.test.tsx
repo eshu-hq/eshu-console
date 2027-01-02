@@ -109,12 +109,32 @@ describe("TruthBadge", () => {
   });
 
   it("defines a distinct CSS tone for every canonical truth level", () => {
-    const css = readFileSync(resolve("src/styles.css"), "utf8");
+    const rawCss = readFileSync(resolve("src/styles.css"), "utf8");
+    const css = rawCss.replace(/\/\*[\s\S]*?\*\//g, "");
+
+    const extractSignature = (prefix: string, tone: string): string => {
+      const escaped = `${prefix}.${tone}`.replace(/\./g, "\\.");
+      const re = new RegExp(`(^|[\\s},])${escaped}\\s*\\{([^}]+)\\}`, "m");
+      const match = css.match(re);
+      expect(match, `missing CSS rule for ${prefix}.${tone}`).not.toBeNull();
+      const body = match![2]!;
+      const props = ["color", "background", "border-color"].map((prop) => {
+        const m = body.match(new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*([^;]+);`, "i"));
+        expect(m, `missing ${prop} in ${prefix}.${tone}`).not.toBeNull();
+        return `${prop}:${m![1]!.trim().toLowerCase()}`;
+      });
+      return props.join("|");
+    };
+
+    const pillSignatures = new Set<string>();
+    const truthPillSignatures = new Set<string>();
     for (const level of TRUTH_LEVELS) {
       const tone = truthToneClass(level);
-      expect(css).toContain(`.pill.${tone}`);
-      expect(css).toContain(`.truth-pill.${tone}`);
+      pillSignatures.add(extractSignature(".pill", tone));
+      truthPillSignatures.add(extractSignature(".truth-pill", tone));
     }
+    expect(pillSignatures.size).toBe(TRUTH_LEVELS.length);
+    expect(truthPillSignatures.size).toBe(TRUTH_LEVELS.length);
   });
 
   it("normalizes uppercase, unknown, and non-string runtime truth levels safely", () => {

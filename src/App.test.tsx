@@ -66,9 +66,63 @@ describe("App and SignInShell", () => {
     expect(html).not.toContain("rail-badge");
     expect(html).not.toContain(">ui-sdk<");
     expect(html).not.toContain("Single-source-of-truth envelope");
-    expect(truthLevelLabel("missing_evidence")).toBe("missing evidence");
+  });
+
+  it("renders formatted human-readable truth level labels in the live topbar pill", async () => {
+    window.localStorage.setItem(
+      "eshu.console.environment",
+      JSON.stringify({ mode: "private", apiBaseUrl: "/eshu-api/" }),
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request) => {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        if (url.includes("/api/v0/auth/browser-session")) {
+          return new Response(
+            JSON.stringify({
+              data: {
+                authenticated: true,
+                auth: { authenticated: true, mode: "browser_session", username: "ops" },
+                workspace_id: "ws-1",
+                workspaces: [{ id: "ws-1", name: "Default" }],
+              },
+              truth: { level: "exact" },
+              error: null,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url.includes("/api/v0/ecosystem/overview")) {
+          return new Response(
+            JSON.stringify({
+              data: { repo_count: 1, workload_count: 2, instance_count: 3, platform_count: 1 },
+              truth: { level: "missing_evidence" },
+              error: null,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            data: { items: [], edges: [] },
+            truth: { level: "missing_evidence" },
+            error: null,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }),
+    );
+
+    const { container } = render(<App />);
+    await waitFor(() => {
+      const pill = container.querySelector(".truth-pill");
+      expect(pill?.textContent).toContain("Truth: missing evidence");
+    });
+    const pill = container.querySelector(".truth-pill");
+    expect(pill?.textContent).not.toContain("missing_evidence");
+    expect(pill?.classList.contains("truth-missing-evidence")).toBe(true);
     expect(truthLevelLabel("not_observed")).toBe("not observed");
-    expect(truthLevelLabel("fallback")).toBe("fallback");
   });
 
   it("renders SignInShell with validated SSO links and offline fixtures option", () => {
