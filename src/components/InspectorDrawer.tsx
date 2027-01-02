@@ -3,7 +3,7 @@ import { ArrowRight, CheckCircle2, AlertTriangle } from "lucide-react";
 import type React from "react";
 
 import { RulePackProvenance } from "./RulePackProvenance";
-import { TruthBadge } from "./TruthBadge";
+import { normalizeTruthLevel, TruthBadge } from "./TruthBadge";
 import type { LiveAtlasFleetSecurity } from "../api/liveWorkspaces";
 import {
   CORRELATION_BRIDGES,
@@ -321,7 +321,7 @@ export function InspectorDrawer({
           <div className="card">
             <div className="kv-row">
               <span>truth.level</span>
-              <TruthBadge level={truth?.level ?? node.truthLevel} />
+              <TruthBadge level={normalizeTruthLevel(truth?.level, node.truthLevel)} />
             </div>
             <div className="kv-row">
               <span>truth.basis</span>

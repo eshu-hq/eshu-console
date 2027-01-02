@@ -1241,11 +1241,11 @@ body,
   gap: 10px;
 }
 
-.kv-row span:first-child {
+:where(.kv-row) > span:first-child {
   color: var(--text-subtle);
 }
 
-.kv-row span:last-child {
+:where(.kv-row) > span:last-child {
   color: var(--text);
   font-family: var(--font-mono);
   text-align: right;

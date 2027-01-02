@@ -34,7 +34,7 @@ import { CommandPalette } from "./components/CommandPalette";
 import { InspectorDrawer } from "./components/InspectorDrawer";
 import { KnowledgeGlobe } from "./components/KnowledgeGlobe";
 import { ServiceBlastGraph } from "./components/ServiceBlastGraph";
-import { TruthBadge, truthToneClass } from "./components/TruthBadge";
+import { normalizeTruthLevel, TruthBadge, truthToneClass } from "./components/TruthBadge";
 import {
   FLEET_TRUTH,
   GRAPH_EDGES,
@@ -315,7 +315,7 @@ export function App(): React.JSX.Element {
     ? (liveAtlas.data?.affectedCodeCves ?? null)
     : FLEET_TRUTH.affectedPackageFindings;
   const activeTruthLevel = isLive
-    ? (liveAtlas.data?.truthLevel ?? "partial")
+    ? normalizeTruthLevel(liveAtlas.data?.truthLevel, "partial")
     : FLEET_TRUTH.truthLevel;
 
   return (
